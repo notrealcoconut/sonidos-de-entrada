@@ -1,0 +1,19 @@
+# Build output
+Sonidos.exe
+*.pdb
+*.zip
+
+# User settings and logs
+config.txt
+debug.log
+
+# Temporary test files
+Prueba*.exe
+Prueba*.cs
+prueba sonido.mp3
+captura-app.png
+
+# OS / editor
+.vs/
+Thumbs.db
+desktop.ini

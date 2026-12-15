@@ -1,0 +1,84 @@
+SONIDOS DE ENTRADA
+==================
+
+Aplicación para Windows que reproduce un sonido cada vez que usas el ratón
+o el teclado. Tú eliges qué sonido suena en cada acción.
+
+CÓMO SE USA
+-----------
+1. Abre "Sonidos.exe" (doble clic).
+2. En la lista tienes estas acciones:
+     - Clic izquierdo
+     - Clic derecho
+     - Clic medio (botón central / rueda)
+     - Rueda hacia arriba
+     - Rueda hacia abajo
+     - Cualquier tecla
+3. Cada fila tiene un interruptor:
+     - Verde  = activado (suena)
+     - Gris   = desactivado (no suena)
+4. Para cambiar el sonido de una acción:
+     - Pulsa "Elegir…" y busca tu archivo de audio, o
+     - Arrastra el archivo de audio directamente sobre la fila.
+   Al elegirlo se activa esa fila y se guarda automáticamente.
+5. "Probar" reproduce el sonido asignado a esa fila una sola vez.
+6. "Un sonido para todo" te deja elegir un único archivo y lo aplica
+   automáticamente a las seis acciones, activándolas todas.
+7. El interruptor "Activar" de arriba pausa o reanuda TODOS los sonidos
+   sin perder tu configuración.
+8. El selector "Idioma" cambia la aplicación entre español e inglés.
+9. "Iniciar con Windows" arranca la aplicación en la bandeja del sistema
+   al encender el PC.
+
+Formatos de audio admitidos: WAV, MP3, WMA, M4A/AAC, FLAC, OGG y OPUS.
+
+BANDEJA DEL SISTEMA
+-------------------
+Al cerrar la ventana con la X, la aplicación sigue ejecutándose en segundo
+plano y aparece un icono en la bandeja del sistema (junto al reloj). Ese
+icono es el de la aplicación.
+
+- Haz doble clic en el icono para volver a abrir la ventana.
+- Haz clic derecho en el icono para:
+     - Abrir
+     - Activar sonidos (marca de verificación = activados)
+     - Salir (cierra la aplicación del todo)
+- Windows puede ocultar los iconos nuevos en el menú "Mostrar iconos
+  ocultos" (la flecha ^). Si quieres que se vea siempre, arrastra el icono
+  fuera de ese menú o fíjalo en la barra de tareas.
+
+POR DEFECTO
+-----------
+Vienen activados "Clic derecho" y "Cualquier tecla", con sonidos incluidos
+en la carpeta "sonidos". Los demás empiezan desactivados; puedes activarlos
+cuando quieras.
+
+ARCHIVOS
+--------
+- Sonidos.exe    -> la aplicación (no necesita instalar nada más).
+- config.txt     -> se crea al cerrar y guarda tus interruptores, el idioma,
+                    el estado general y los sonidos.
+                    Primera línea:  @ajustes|activo(1/0)|idioma(es/en)
+                    Cada acción:    id|activo(1/0)|ruta_del_sonido
+                    Si lo borras, se vuelve a la configuración por defecto.
+- sonidos\        -> sonidos de ejemplo (puedes cambiarlos por los tuyos).
+- Sonidos.cs      -> código fuente.
+- compilar.bat    -> vuelve a generar Sonidos.exe (usa el compilador de
+                    .NET Framework que ya trae Windows).
+- icono.ico       -> icono de la aplicación.
+- README.md       -> instrucciones en inglés (para GitHub).
+- LICENSE         -> licencia MIT.
+
+NOTAS
+-----
+- La aplicación escucha el ratón y el teclado de forma global (funciona
+  aunque esté minimizada o estés en otra ventana). Solo reproduce sonidos;
+  no guarda ni envía nada.
+- Los clics dentro de la propia ventana de la aplicación no reproducen el
+  sonido global, para que "Probar" suene una sola vez.
+- Si una fila dice "No se encuentra: ...", el archivo asignado se movió o
+  se borró: pulsa "Elegir…" para asignar otro.
+- Si Windows SmartScreen muestra un aviso al abrir el programa, es porque
+  el ejecutable no tiene firma digital. Pulsa "Más información" y luego
+  "Ejecutar de todas formas".
+- Para cerrarla del todo, usa "Salir" en el menú del icono de la bandeja.
