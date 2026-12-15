@@ -6,12 +6,14 @@ Sonidos.exe
 # User settings and logs
 config.txt
 debug.log
+error.log
 
 # Temporary test files
 Prueba*.exe
 Prueba*.cs
 prueba sonido.mp3
 captura-app.png
+menu-bandeja-*.png
 
 # OS / editor
 .vs/

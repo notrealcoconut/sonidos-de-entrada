@@ -9,7 +9,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 ## Download
 
 1. Open the [latest release](../../releases/latest).
-2. Download `SonidosDeEntrada-v1.0.0-win64.zip`.
+2. Download `SonidosDeEntrada-v1.0.1-win64.zip`.
 3. Extract the ZIP to any folder (for example `Documents\Sonidos de Entrada`).
 4. Run `Sonidos.exe`.
 
@@ -22,7 +22,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 - **No cut-off sounds** — short WAV files use a low-latency polyphonic mixer, so fast typing and rapid clicks overlap naturally instead of restarting or cutting each other off.
 - **Global on/off switch** — the toggle in the toolbar pauses or resumes every sound without losing your settings.
 - **English and Spanish UI** — switch languages instantly from the header. The choice is saved.
-- **Runs in the notification area** — closing the window keeps the app running in the background, like Steam. Use the tray icon to reopen it, enable/disable sounds, or exit.
+- **Runs in the notification area** — closing the window keeps the app running in the background, like Steam. Click the tray icon for its own menu: open the window, enable/disable sounds, apply one sound to all actions, start with Windows, or exit.
 - **Start with Windows** — optional. The app starts hidden in the notification area.
 - **Drag and drop** — drop an audio file directly onto an action row.
 - **Portable settings** — everything is stored in `config.txt` next to the executable.
@@ -42,7 +42,9 @@ Built with C# and the .NET Framework already included with Windows. No installer
 5. Click **One sound for all**, choose a file, and it will be applied to all six actions (all of them enabled).
 6. Use the **Enable** toggle in the toolbar to pause or resume all sounds.
 7. Use the **Language** selector in the header to switch between Spanish and English.
-8. Closing the window with **X** hides it in the notification area. Right-click the tray icon and choose **Exit** to quit completely.
+8. Closing the window with **X** hides it in the notification area. Click (or right-click) the tray icon to open its menu: **Open window**, **Enable sounds**, **One sound for all…**, **Start with Windows**, and **Exit**. Choose **Exit** to quit completely.
+
+![Tray menu](docs/tray-menu-en.png)
 
 ## Supported audio formats
 
@@ -112,9 +114,17 @@ The executable is not code-signed and it uses global mouse/keyboard hooks to det
 
 Windows 10/11 may place new notification-area icons in the overflow menu (the `^` arrow). Drag the icon out of the overflow, or open **Settings → Personalization → Taskbar → Other system tray icons** and enable it.
 
+**The app does not seem to start**
+
+- If it is already running, launching `Sonidos.exe` again brings the existing window to the front instead of opening a second copy.
+- If the window is hidden, click the tray icon and choose **Open window**.
+- If startup fails, the app writes a local `error.log` next to the executable. There is no automatic upload; the file stays on your PC.
+
 **Starting with Windows**
 
 The app writes a single value under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. No administrator rights are needed. Disable **Start with Windows** in the app to remove it.
+
+If you move the app to another folder, enable **Start with Windows** again so it registers the new path. The checkbox only appears enabled when the stored path matches the current executable.
 
 ## Privacy
 

@@ -29,6 +29,20 @@ namespace SonidosEntrada
             }
             catch { }
         }
+
+        // Los errores se guardan siempre, aunque SONIDOS_DEBUG no este activo.
+        public static void Error(string mensaje)
+        {
+            try
+            {
+                lock (candado)
+                {
+                    string ruta = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log");
+                    File.AppendAllText(ruta, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + mensaje + Environment.NewLine, Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
     }
 
     // ---------------------------------------------------- Audio WAV (mezclador)
@@ -751,6 +765,15 @@ namespace SonidosEntrada
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
@@ -1071,9 +1094,14 @@ namespace SonidosEntrada
         Timer timerAviso;
         ToolTip tooltip;
         NotifyIcon notifyIcon;
+        ContextMenuStrip menuBandeja;
         ToolStripMenuItem menuAbrir;
         ToolStripMenuItem menuActivar;
+        ToolStripMenuItem menuUnSonido;
+        ToolStripMenuItem menuInicio;
         ToolStripMenuItem menuSalir;
+        System.Threading.EventWaitHandle eventoInstancia;
+        System.Threading.Thread hiloInstancia;
 
         public VentanaPrincipal(bool iniciarMinimizado)
         {
@@ -1098,6 +1126,15 @@ namespace SonidosEntrada
 
             DefinirEventos();
             CargarConfig();
+            try
+            {
+                eventoInstancia = new System.Threading.EventWaitHandle(
+                    false, System.Threading.EventResetMode.AutoReset, Program.NOMBRE_EVENTO);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("No se pudo crear el evento de instancia: " + ex.Message);
+            }
             foreach (Evento ev in eventos) ev.Nombre = Loc.NombreEvento(ev.Id);
             Text = Loc.Titulo;
             if (arrancarMinimizado)
@@ -1362,11 +1399,20 @@ namespace SonidosEntrada
             Controls.Add(lblPie);
             lblPie.Location = new Point(616 - lblPie.Width, 603);
 
-            ContextMenuStrip menuBandeja = new ContextMenuStrip();
-            menuAbrir = new ToolStripMenuItem(Loc.T("Abrir", "Open"));
+            menuBandeja = new ContextMenuStrip();
+            menuAbrir = new ToolStripMenuItem(Loc.T("Abrir ventana", "Open window"));
+            menuAbrir.Font = new Font(menuBandeja.Font, FontStyle.Bold);
             menuAbrir.Click += delegate { MostrarVentana(); };
             menuActivar = new ToolStripMenuItem(Loc.T("Activar sonidos", "Enable sounds"));
             menuActivar.Click += delegate { EstablecerActivado(!activado); };
+            menuUnSonido = new ToolStripMenuItem(Loc.T("Un sonido para todo\u2026", "One sound for all\u2026"));
+            menuUnSonido.Click += delegate { ElegirSonidoParaTodo(true); };
+            menuInicio = new ToolStripMenuItem(Loc.T("Iniciar con Windows", "Start with Windows"));
+            menuInicio.Click += delegate
+            {
+                chkInicio.Checked = !chkInicio.Checked;
+                ActualizarUIEstado();
+            };
             menuSalir = new ToolStripMenuItem(Loc.T("Salir", "Exit"));
             menuSalir.Click += delegate
             {
@@ -1375,6 +1421,8 @@ namespace SonidosEntrada
             };
             menuBandeja.Items.Add(menuAbrir);
             menuBandeja.Items.Add(menuActivar);
+            menuBandeja.Items.Add(menuUnSonido);
+            menuBandeja.Items.Add(menuInicio);
             menuBandeja.Items.Add(new ToolStripSeparator());
             menuBandeja.Items.Add(menuSalir);
 
@@ -1383,7 +1431,10 @@ namespace SonidosEntrada
             notifyIcon.Text = Loc.Titulo;
             notifyIcon.ContextMenuStrip = menuBandeja;
             notifyIcon.Visible = true;
-            notifyIcon.DoubleClick += delegate { MostrarVentana(); };
+            notifyIcon.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) MostrarMenuBandeja();
+            };
         }
 
         void PintarHeader(object sender, PaintEventArgs e)
@@ -1440,6 +1491,7 @@ namespace SonidosEntrada
             if (interruptorGlobal != null) interruptorGlobal.Establecer(activado);
             if (lblActivar != null) lblActivar.Text = Loc.T("Activar", "Enable");
             if (menuActivar != null) menuActivar.Checked = activado;
+            if (menuInicio != null && chkInicio != null) menuInicio.Checked = chkInicio.Checked;
             lblEstado.Text = activado
                 ? Loc.T("Sonidos activados", "Sounds on")
                 : Loc.T("Sonidos desactivados", "Sounds off");
@@ -1524,8 +1576,10 @@ namespace SonidosEntrada
             foreach (FilaEvento fila in filas.Values) fila.AplicarIdioma();
             if (menuAbrir != null)
             {
-                menuAbrir.Text = Loc.T("Abrir", "Open");
+                menuAbrir.Text = Loc.T("Abrir ventana", "Open window");
                 menuActivar.Text = Loc.T("Activar sonidos", "Enable sounds");
+                menuUnSonido.Text = Loc.T("Un sonido para todo\u2026", "One sound for all\u2026");
+                menuInicio.Text = Loc.T("Iniciar con Windows", "Start with Windows");
                 menuSalir.Text = Loc.T("Salir", "Exit");
                 notifyIcon.Text = Loc.Titulo;
                 tooltip.SetToolTip(cboIdioma, Loc.T("Cambiar el idioma de la aplicaci\u00F3n", "Change the application language"));
@@ -1545,6 +1599,49 @@ namespace SonidosEntrada
             BringToFront();
             if (notifyIcon != null) notifyIcon.Visible = true;
             Log.Escribir("Ventana mostrada");
+        }
+
+        void MostrarMenuBandeja()
+        {
+            if (menuBandeja == null) return;
+            ActualizarUIEstado();
+            Log.Escribir("menu de bandeja solicitado");
+            Point pos = Cursor.Position;
+            int alto = menuBandeja.GetPreferredSize(Size.Empty).Height;
+            int y = pos.Y - alto - 6;
+            if (y < 0) y = pos.Y + 6;
+            menuBandeja.Show(new Point(pos.X, y));
+        }
+
+        void IniciarEscuchaInstancia()
+        {
+            if (eventoInstancia == null || hiloInstancia != null) return;
+            hiloInstancia = new System.Threading.Thread(delegate()
+            {
+                while (!IsDisposed)
+                {
+                    try
+                    {
+                        if (!eventoInstancia.WaitOne(500)) continue;
+                        if (IsDisposed) return;
+                        try
+                        {
+                            BeginInvoke((MethodInvoker)delegate { MostrarVentana(); });
+                        }
+                        catch
+                        {
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        return;
+                    }
+                }
+            });
+            hiloInstancia.IsBackground = true;
+            hiloInstancia.Name = "MostrarInstancia";
+            hiloInstancia.Start();
         }
 
         void OcultarEnBandeja(bool avisar)
@@ -1609,16 +1706,26 @@ namespace SonidosEntrada
 
         void ElegirSonidoParaTodo()
         {
+            ElegirSonidoParaTodo(false);
+        }
+
+        void ElegirSonidoParaTodo(bool desdeBandeja)
+        {
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
                 dlg.Title = Loc.T("Elegir un sonido para todas las acciones", "Choose one sound for every action");
                 dlg.Filter = FiltroAudio();
                 dlg.CheckFileExists = true;
-                if (dlg.ShowDialog(this) == DialogResult.OK) AplicarSonidoATodos(dlg.FileName);
+                if (dlg.ShowDialog(this) == DialogResult.OK) AplicarSonidoATodos(dlg.FileName, desdeBandeja);
             }
         }
 
         void AplicarSonidoATodos(string archivo)
+        {
+            AplicarSonidoATodos(archivo, false);
+        }
+
+        void AplicarSonidoATodos(string archivo, bool avisarBandeja)
         {
             try
             {
@@ -1661,11 +1768,23 @@ namespace SonidosEntrada
                 GuardarConfig();
                 Log.Escribir("Sonido aplicado a todas las acciones -> " + ruta);
                 MostrarExito(Loc.T("Sonido aplicado a todas las acciones", "Sound applied to every action"));
+                if (avisarBandeja && notifyIcon != null)
+                {
+                    notifyIcon.ShowBalloonTip(3000, Loc.Titulo,
+                        Loc.T("Sonido aplicado a todas las acciones", "Sound applied to every action"),
+                        ToolTipIcon.Info);
+                }
             }
             catch (Exception ex)
             {
                 Log.Escribir("Error aplicando sonido a todas las acciones: " + ex.Message);
                 MostrarAviso(Loc.T("No se pudo aplicar el sonido", "The sound could not be applied"));
+                if (avisarBandeja && notifyIcon != null)
+                {
+                    notifyIcon.ShowBalloonTip(3000, Loc.Titulo,
+                        Loc.T("No se pudo aplicar el sonido", "The sound could not be applied"),
+                        ToolTipIcon.Warning);
+                }
             }
         }
 
@@ -1754,6 +1873,7 @@ namespace SonidosEntrada
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            IniciarEscuchaInstancia();
             if (activado)
             {
                 InstalarHooks();
@@ -1952,7 +2072,10 @@ namespace SonidosEntrada
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RUN_KEY, false))
                 {
                     if (k == null) return false;
-                    return k.GetValue(RUN_VALOR) != null;
+                    object valor = k.GetValue(RUN_VALOR);
+                    if (valor == null) return false;
+                    string esperado = "\"" + Application.ExecutablePath + "\" --minimizado";
+                    return string.Equals(valor.ToString(), esperado, StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch { return false; }
@@ -1987,8 +2110,53 @@ namespace SonidosEntrada
     // -------------------------------------------------------------- Programa
     static class Program
     {
+        public const string NOMBRE_EVENTO = "SonidosDeEntrada_Mostrar_8F2A";
+
         [STAThread]
         static void Main(string[] args)
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
+            {
+                Log.Error("Excepcion de interfaz: " + e.Exception);
+                try
+                {
+                    MessageBox.Show(
+                        Loc.T("Ocurrio un error inesperado en la aplicacion.\n\n",
+                              "An unexpected error occurred in the application.\n\n") +
+                        e.Exception.Message +
+                        Loc.T("\n\nSe guardo el detalle en error.log.", "\n\nDetails were saved to error.log."),
+                        Loc.Titulo, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch { }
+            };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                Log.Error("Excepcion no controlada: " +
+                    (e.ExceptionObject == null ? "(desconocida)" : e.ExceptionObject.ToString()));
+            };
+
+            try
+            {
+                Ejecutar(args);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Error al iniciar: " + ex);
+                try
+                {
+                    MessageBox.Show(
+                        Loc.T("No se pudo iniciar Sonidos de Entrada.\n\n", "Sonidos de Entrada could not start.\n\n") +
+                        ex.Message +
+                        Loc.T("\n\nSe guardo el detalle en error.log junto a la aplicacion.",
+                              "\n\nDetails were saved to error.log next to the application."),
+                        Loc.Titulo, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                catch { }
+            }
+        }
+
+        static void Ejecutar(string[] args)
         {
             string testAudio = null;
             bool forzarWpf = false;
@@ -2020,25 +2188,94 @@ namespace SonidosEntrada
             {
                 if (!creadoNuevo)
                 {
-                    IntPtr existente = Nativo.FindWindow(null, "Sonidos de Entrada");
-                    if (existente == IntPtr.Zero) existente = Nativo.FindWindow(null, "Input Sounds");
-                    if (existente != IntPtr.Zero)
+                    // Primero se avisa por evento (funciona aunque la ventana este oculta).
+                    // Si la otra instancia aun no existe, se reintenta durante unos segundos.
+                    bool avisada = false;
+                    for (int intento = 0; intento < 24; intento++)
                     {
-                        Nativo.PostMessage(existente, Nativo.WM_MOSTRAR_APP, IntPtr.Zero, IntPtr.Zero);
-                        Nativo.ShowWindow(existente, 9);
-                        Nativo.SetForegroundWindow(existente);
+                        if (SenalarInstanciaExistente())
+                        {
+                            avisada = true;
+                            break;
+                        }
+                        IntPtr existente = BuscarVentanaExistente();
+                        if (existente != IntPtr.Zero)
+                        {
+                            Nativo.PostMessage(existente, Nativo.WM_MOSTRAR_APP, IntPtr.Zero, IntPtr.Zero);
+                            Nativo.ShowWindow(existente, 9);
+                            Nativo.SetForegroundWindow(existente);
+                            avisada = true;
+                            break;
+                        }
+                        System.Threading.Thread.Sleep(250);
                     }
-                    else
+                    if (!avisada)
                     {
+                        Log.Error("No se encontro la ventana de la instancia existente.");
                         MessageBox.Show(
-                            Loc.T("Sonidos de Entrada ya est\u00E1 abierto.\n\nBusca su ventana en la bandeja del sistema.",
-                                  "Sonidos de Entrada is already running.\n\nFind it in the notification area."),
+                            Loc.T("Sonidos de Entrada ya esta abierto.\n\nBusca su icono en la bandeja del sistema (junto al reloj).",
+                                  "Sonidos de Entrada is already running.\n\nLook for its icon in the notification area (next to the clock)."),
                             Loc.Titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     return;
                 }
                 Application.Run(new VentanaPrincipal(minimizado));
             }
+        }
+
+        static bool SenalarInstanciaExistente()
+        {
+            try
+            {
+                using (System.Threading.EventWaitHandle ev =
+                       System.Threading.EventWaitHandle.OpenExisting(NOMBRE_EVENTO))
+                {
+                    ev.Set();
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static IntPtr BuscarVentanaExistente()
+        {
+            IntPtr encontrada = Nativo.FindWindow(null, "Sonidos de Entrada");
+            if (encontrada == IntPtr.Zero) encontrada = Nativo.FindWindow(null, "Input Sounds");
+            if (encontrada != IntPtr.Zero) return encontrada;
+
+            IntPtr resultado = IntPtr.Zero;
+            try
+            {
+                uint propio = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+                string nombre = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+                Nativo.EnumWindows(delegate(IntPtr h, IntPtr l)
+                {
+                    uint pid;
+                    Nativo.GetWindowThreadProcessId(h, out pid);
+                    if (pid == 0 || pid == propio) return true;
+                    try
+                    {
+                        if (!string.Equals(System.Diagnostics.Process.GetProcessById((int)pid).ProcessName,
+                                           nombre, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch
+                    {
+                        return true;
+                    }
+                    if (Nativo.GetWindowTextLength(h) <= 0) return true;
+                    resultado = h;
+                    return false;
+                }, IntPtr.Zero);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Error buscando la ventana existente: " + ex.Message);
+            }
+            return resultado;
         }
 
         // Modo de diagnostico: Sonidos.exe --test-audio archivo [--wpf]

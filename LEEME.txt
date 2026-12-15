@@ -38,11 +38,14 @@ Al cerrar la ventana con la X, la aplicación sigue ejecutándose en segundo
 plano y aparece un icono en la bandeja del sistema (junto al reloj). Ese
 icono es el de la aplicación.
 
-- Haz doble clic en el icono para volver a abrir la ventana.
-- Haz clic derecho en el icono para:
-     - Abrir
+- Haz clic (botón izquierdo) en el icono para abrir su menú.
+- El menú tiene:
+     - Abrir ventana
      - Activar sonidos (marca de verificación = activados)
+     - Un sonido para todo… (elige un archivo y lo aplica a todas)
+     - Iniciar con Windows (marca de verificación = activado)
      - Salir (cierra la aplicación del todo)
+- Haz clic derecho en el icono para abrir el mismo menú.
 - Windows puede ocultar los iconos nuevos en el menú "Mostrar iconos
   ocultos" (la flecha ^). Si quieres que se vea siempre, arrastra el icono
   fuera de ese menú o fíjalo en la barra de tareas.
@@ -61,6 +64,8 @@ ARCHIVOS
                     Primera línea:  @ajustes|activo(1/0)|idioma(es/en)
                     Cada acción:    id|activo(1/0)|ruta_del_sonido
                     Si lo borras, se vuelve a la configuración por defecto.
+- error.log       -> solo se crea si hay un error al iniciar o al usar la
+                    aplicación; guarda el detalle para poder diagnosticarlo.
 - sonidos\        -> sonidos de ejemplo (puedes cambiarlos por los tuyos).
 - Sonidos.cs      -> código fuente.
 - compilar.bat    -> vuelve a generar Sonidos.exe (usa el compilador de
@@ -81,4 +86,10 @@ NOTAS
 - Si Windows SmartScreen muestra un aviso al abrir el programa, es porque
   el ejecutable no tiene firma digital. Pulsa "Más información" y luego
   "Ejecutar de todas formas".
+- Si vuelves a abrir Sonidos.exe mientras ya está en marcha, se muestra la
+  ventana que ya existe; no se abre una segunda copia.
+- Si el programa no arranca o se cierra solo, se guarda un detalle en
+  "error.log" junto a Sonidos.exe.
+- Si mueves la aplicación de carpeta, vuelve a activar "Iniciar con Windows"
+  para que el inicio automático apunte a la nueva ruta.
 - Para cerrarla del todo, usa "Salir" en el menú del icono de la bandeja.
