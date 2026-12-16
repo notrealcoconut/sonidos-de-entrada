@@ -190,6 +190,350 @@ namespace SonidosEntrada
         }
     }
 
+    // Decodifica formatos comprimidos a PCM con Media Foundation, para que el
+    // mezclador pueda aplicar el mismo volumen y el mismo solapamiento que al WAV.
+    static class LectorMedia
+    {
+        public const double DURACION_MAXIMA = 60.0;
+
+        const int MF_VERSION = 0x00020070;
+        const int MFSTARTUP_FULL = 0;
+        const int MF_SOURCE_READER_FIRST_AUDIO_STREAM = unchecked((int)0xFFFFFFFD);
+        const int MF_SOURCE_READER_ALL_STREAMS = unchecked((int)0xFFFFFFFE);
+        const int MF_SOURCE_READERF_ERROR = 0x1;
+        const int MF_SOURCE_READERF_ENDOFSTREAM = 0x2;
+
+        static bool iniciado;
+        static bool disponible;
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        struct WAVEFORMATEX
+        {
+            public ushort wFormatTag;
+            public ushort nChannels;
+            public uint nSamplesPerSec;
+            public uint nAvgBytesPerSec;
+            public ushort nBlockAlign;
+            public ushort wBitsPerSample;
+            public ushort cbSize;
+        }
+
+        [ComImport, Guid("70AE66F2-C809-4E4F-8915-BDCB406B7993"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFSourceReader
+        {
+            [PreserveSig] int GetStreamSelection(int dwStreamIndex, out int pfSelected);
+            [PreserveSig] int SetStreamSelection(int dwStreamIndex, int fSelected);
+            [PreserveSig] int GetNativeMediaType(int dwStreamIndex, int dwMediaTypeIndex, out IntPtr ppMediaType);
+            [PreserveSig] int GetCurrentMediaType(int dwStreamIndex, out IntPtr ppMediaType);
+            [PreserveSig] int SetCurrentMediaType(int dwStreamIndex, IntPtr pdwReserved, IntPtr pMediaType);
+            [PreserveSig] int SetCurrentPosition(ref Guid guidTimeFormat, IntPtr varPosition);
+            [PreserveSig] int ReadSample(int dwStreamIndex, int dwControlFlags, out int pdwActualStreamIndex,
+                out int pdwStreamFlags, out long pllTimestamp, out IMFSample ppSample);
+            [PreserveSig] int Flush(int dwStreamIndex);
+            [PreserveSig] int GetServiceForStream(int dwStreamIndex, ref Guid guidService, ref Guid riid, out IntPtr ppvObject);
+            [PreserveSig] int GetPresentationAttribute(int dwStreamIndex, ref Guid guidAttribute, IntPtr pvarAttribute);
+        }
+
+        [ComImport, Guid("045FA593-8799-42B8-BC8D-8968C6453507"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFMediaBuffer
+        {
+            [PreserveSig] int Lock(out IntPtr ppbBuffer, out int pcbMaxLength, out int pcbCurrentLength);
+            [PreserveSig] int Unlock();
+            [PreserveSig] int GetCurrentLength(out int pcbCurrentLength);
+            [PreserveSig] int SetCurrentLength(int cbCurrentLength);
+            [PreserveSig] int GetMaxLength(out int pcbMaxLength);
+        }
+
+        [ComImport, Guid("C40A00F2-B93A-4D80-AE8C-5A1C634F58E4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFSample
+        {
+            [PreserveSig] int GetItem(ref Guid guidKey, IntPtr pValue);
+            [PreserveSig] int GetItemType(ref Guid guidKey, out int pType);
+            [PreserveSig] int CompareItem(ref Guid guidKey, IntPtr value, out int pbResult);
+            [PreserveSig] int Compare(IntPtr pTheirs, int matchType, out int pbResult);
+            [PreserveSig] int GetUINT32(ref Guid guidKey, out int punValue);
+            [PreserveSig] int GetUINT64(ref Guid guidKey, out long punValue);
+            [PreserveSig] int GetDouble(ref Guid guidKey, out double pfValue);
+            [PreserveSig] int GetGUID(ref Guid guidKey, out Guid pguidValue);
+            [PreserveSig] int GetStringLength(ref Guid guidKey, out int pcchLength);
+            [PreserveSig] int GetString(ref Guid guidKey, IntPtr pwszValue, int cchBufSize, out int pcchLength);
+            [PreserveSig] int GetAllocatedString(ref Guid guidKey, out IntPtr ppwszValue, out int pcchLength);
+            [PreserveSig] int GetBlobSize(ref Guid guidKey, out int pcbBlobSize);
+            [PreserveSig] int GetBlob(ref Guid guidKey, IntPtr pBuf, int cbBufSize, out int pcbBlobSize);
+            [PreserveSig] int GetAllocatedBlob(ref Guid guidKey, out IntPtr ppBuf, out int pcbSize);
+            [PreserveSig] int GetUnknown(ref Guid guidKey, ref Guid riid, out IntPtr ppv);
+            [PreserveSig] int SetItem(ref Guid guidKey, IntPtr value);
+            [PreserveSig] int DeleteItem(ref Guid guidKey);
+            [PreserveSig] int DeleteAllItems();
+            [PreserveSig] int SetUINT32(ref Guid guidKey, int unValue);
+            [PreserveSig] int SetUINT64(ref Guid guidKey, long unValue);
+            [PreserveSig] int SetDouble(ref Guid guidKey, double fValue);
+            [PreserveSig] int SetGUID(ref Guid guidKey, ref Guid guidValue);
+            [PreserveSig] int SetString(ref Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+            [PreserveSig] int SetBlob(ref Guid guidKey, IntPtr pBuf, int cbBufSize);
+            [PreserveSig] int SetUnknown(ref Guid guidKey, IntPtr pUnknown);
+            [PreserveSig] int LockStore();
+            [PreserveSig] int UnlockStore();
+            [PreserveSig] int GetCount(out int pcItems);
+            [PreserveSig] int GetItemByIndex(int unIndex, out Guid pGuidKey, IntPtr pValue);
+            [PreserveSig] int CopyAllItems(IntPtr pDest);
+            [PreserveSig] int GetSampleFlags(out int pdwSampleFlags);
+            [PreserveSig] int SetSampleFlags(int dwSampleFlags);
+            [PreserveSig] int GetSampleTime(out long phnsSampleTime);
+            [PreserveSig] int SetSampleTime(long hnsSampleTime);
+            [PreserveSig] int GetSampleDuration(out long phnsSampleDuration);
+            [PreserveSig] int SetSampleDuration(long hnsSampleDuration);
+            [PreserveSig] int GetBufferCount(out int pdwBufferCount);
+            [PreserveSig] int GetBufferByIndex(int dwIndex, out IntPtr ppBuffer);
+            [PreserveSig] int ConvertToContiguousBuffer(out IMFMediaBuffer ppBuffer);
+            [PreserveSig] int AddBuffer(IntPtr pBuffer);
+            [PreserveSig] int RemoveBufferByIndex(int dwIndex);
+            [PreserveSig] int RemoveAllBuffers();
+            [PreserveSig] int GetTotalLength(out int pcbTotalLength);
+            [PreserveSig] int CopyToBuffer(IntPtr pBuffer);
+        }
+
+        [DllImport("mfplat.dll")]
+        static extern int MFStartup(int version, int flags);
+        [DllImport("mfplat.dll")]
+        static extern int MFShutdown();
+        [DllImport("mfplat.dll")]
+        static extern int MFCreateMediaType(out IntPtr ppMFType);
+        [DllImport("mfplat.dll")]
+        static extern int MFInitMediaTypeFromWaveFormatEx(IntPtr pMFType, ref WAVEFORMATEX pWaveFormat, int cbBufSize);
+        [DllImport("mfplat.dll")]
+        static extern int MFCreateWaveFormatExFromMFMediaType(IntPtr pMFType, out IntPtr ppWF, out int pcbSize, int flags);
+        [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)]
+        static extern int MFCreateSourceReaderFromURL(string url, IntPtr attributes, out IMFSourceReader reader);
+        [DllImport("ole32.dll")]
+        static extern void CoTaskMemFree(IntPtr p);
+
+        public static void Iniciar()
+        {
+            if (iniciado) return;
+            iniciado = true;
+            try
+            {
+                int hr = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+                disponible = hr >= 0;
+                if (!disponible) Log.Escribir("Media Foundation no disponible: 0x" + hr.ToString("X8"));
+                else Log.Escribir("Media Foundation iniciado");
+            }
+            catch (Exception ex)
+            {
+                disponible = false;
+                Log.Escribir("No se pudo iniciar Media Foundation: " + ex.Message);
+            }
+        }
+
+        public static void Cerrar()
+        {
+            if (!iniciado) return;
+            try
+            {
+                if (disponible) MFShutdown();
+            }
+            catch { }
+            disponible = false;
+            iniciado = false;
+        }
+
+        public static SonidoPcm Cargar(string ruta)
+        {
+            Iniciar();
+            if (!disponible)
+                throw new NotSupportedException("Media Foundation no esta disponible.");
+
+            IMFSourceReader reader = null;
+            try
+            {
+                string url = new Uri(Path.GetFullPath(ruta)).AbsoluteUri;
+                int hr = MFCreateSourceReaderFromURL(url, IntPtr.Zero, out reader);
+                if (hr < 0)
+                    throw new NotSupportedException("No se pudo abrir el audio (0x" + hr.ToString("X8") + ").");
+
+                reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, 0);
+                reader.SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 1);
+
+                IntPtr nativePtr = IntPtr.Zero;
+                int canales = 2;
+                int frecuencia = 44100;
+                try
+                {
+                    hr = reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, out nativePtr);
+                    if (hr < 0)
+                        throw new NotSupportedException("El archivo no contiene audio (0x" + hr.ToString("X8") + ").");
+                    IntPtr wfPtr = IntPtr.Zero;
+                    int wfSize = 0;
+                    try
+                    {
+                        hr = MFCreateWaveFormatExFromMFMediaType(nativePtr, out wfPtr, out wfSize, 0);
+                        if (hr < 0 || wfPtr == IntPtr.Zero)
+                            throw new NotSupportedException("No se pudo leer el formato de audio (0x" + hr.ToString("X8") + ").");
+                        WAVEFORMATEX nativo = (WAVEFORMATEX)Marshal.PtrToStructure(wfPtr, typeof(WAVEFORMATEX));
+                        if (nativo.nChannels > 0) canales = nativo.nChannels;
+                        if (nativo.nSamplesPerSec > 0) frecuencia = (int)nativo.nSamplesPerSec;
+                    }
+                    finally
+                    {
+                        if (wfPtr != IntPtr.Zero) CoTaskMemFree(wfPtr);
+                    }
+                }
+                finally
+                {
+                    if (nativePtr != IntPtr.Zero) Marshal.Release(nativePtr);
+                }
+
+                if (canales > 8) canales = 8;
+                WAVEFORMATEX salida = new WAVEFORMATEX();
+                salida.wFormatTag = 1;
+                salida.nChannels = (ushort)canales;
+                salida.nSamplesPerSec = (uint)frecuencia;
+                salida.wBitsPerSample = 16;
+                salida.nBlockAlign = (ushort)(canales * 2);
+                salida.nAvgBytesPerSec = (uint)(frecuencia * canales * 2);
+
+                IntPtr tipoPtr = IntPtr.Zero;
+                try
+                {
+                    hr = MFCreateMediaType(out tipoPtr);
+                    if (hr < 0)
+                        throw new NotSupportedException("No se pudo crear el formato de salida (0x" + hr.ToString("X8") + ").");
+                    hr = MFInitMediaTypeFromWaveFormatEx(tipoPtr, ref salida, Marshal.SizeOf(typeof(WAVEFORMATEX)));
+                    if (hr < 0)
+                        throw new NotSupportedException("No se pudo preparar el formato de salida (0x" + hr.ToString("X8") + ").");
+                    hr = reader.SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, IntPtr.Zero, tipoPtr);
+                    if (hr < 0)
+                        throw new NotSupportedException("Formato de audio no compatible (0x" + hr.ToString("X8") + ").");
+                }
+                finally
+                {
+                    if (tipoPtr != IntPtr.Zero) Marshal.Release(tipoPtr);
+                }
+
+                int bytesFrame = canales * 2;
+                long maxBytes = (long)(DURACION_MAXIMA * frecuencia * bytesFrame);
+                MemoryStream datos = new MemoryStream();
+                try
+                {
+                    while (true)
+                    {
+                        int actual, flags;
+                        long marca;
+                        IMFSample muestra;
+                        hr = reader.ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, out actual, out flags, out marca, out muestra);
+                        if (hr < 0)
+                            throw new NotSupportedException("Error leyendo el audio (0x" + hr.ToString("X8") + ").");
+                        if ((flags & MF_SOURCE_READERF_ERROR) != 0)
+                            throw new NotSupportedException("Error en el flujo de audio.");
+                        if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) break;
+                        if (muestra == null) continue;
+
+                        IMFMediaBuffer buffer = null;
+                        try
+                        {
+                            hr = muestra.ConvertToContiguousBuffer(out buffer);
+                            if (hr < 0 || buffer == null)
+                                throw new NotSupportedException("No se pudo leer el bloque de audio (0x" + hr.ToString("X8") + ").");
+                            IntPtr p;
+                            int maximo, actualBytes;
+                            hr = buffer.Lock(out p, out maximo, out actualBytes);
+                            if (hr < 0)
+                                throw new NotSupportedException("No se pudo bloquear el audio (0x" + hr.ToString("X8") + ").");
+                            try
+                            {
+                                if (actualBytes > 0)
+                                {
+                                    if (datos.Length + actualBytes > maxBytes)
+                                        throw new NotSupportedException("Audio demasiado largo para el mezclador.");
+                                    byte[] bloque = new byte[actualBytes];
+                                    Marshal.Copy(p, bloque, 0, actualBytes);
+                                    datos.Write(bloque, 0, bloque.Length);
+                                }
+                            }
+                            finally
+                            {
+                                buffer.Unlock();
+                            }
+                        }
+                        finally
+                        {
+                            if (buffer != null) Marshal.ReleaseComObject(buffer);
+                            Marshal.ReleaseComObject(muestra);
+                        }
+                    }
+
+                    if (datos.Length < bytesFrame)
+                        throw new InvalidDataException("El audio esta vacio.");
+                    return Convertir(datos.ToArray(), canales, frecuencia, ruta);
+                }
+                finally
+                {
+                    datos.Dispose();
+                }
+            }
+            finally
+            {
+                if (reader != null) Marshal.ReleaseComObject(reader);
+            }
+        }
+
+        static SonidoPcm Convertir(byte[] bytes, int canales, int frecuencia, string ruta)
+        {
+            int bytesFrame = canales * 2;
+            int frames = bytes.Length / bytesFrame;
+            if (frames <= 0) throw new InvalidDataException("El audio esta vacio.");
+
+            float[] inter = new float[frames * 2];
+            for (int f = 0; f < frames; f++)
+            {
+                int b = f * bytesFrame;
+                float izq = BitConverter.ToInt16(bytes, b) / 32768f;
+                float der = canales > 1 ? BitConverter.ToInt16(bytes, b + 2) / 32768f : izq;
+                inter[f * 2] = izq;
+                inter[f * 2 + 1] = der;
+            }
+
+            float[] final = inter;
+            int framesSalida = frames;
+            if (frecuencia != LectorWav.FRECUENCIA)
+            {
+                framesSalida = (int)Math.Round((double)frames * LectorWav.FRECUENCIA / frecuencia);
+                if (framesSalida < 1) framesSalida = 1;
+                final = new float[framesSalida * 2];
+                double paso = (double)frecuencia / LectorWav.FRECUENCIA;
+                for (int i = 0; i < framesSalida; i++)
+                {
+                    double sp = i * paso;
+                    int i0 = (int)sp;
+                    if (i0 >= frames - 1)
+                    {
+                        i0 = frames - 1;
+                        final[i * 2] = inter[i0 * 2];
+                        final[i * 2 + 1] = inter[i0 * 2 + 1];
+                        continue;
+                    }
+                    double frac = sp - i0;
+                    final[i * 2] = (float)(inter[i0 * 2] * (1 - frac) + inter[(i0 + 1) * 2] * frac);
+                    final[i * 2 + 1] = (float)(inter[i0 * 2 + 1] * (1 - frac) + inter[(i0 + 1) * 2 + 1] * frac);
+                }
+            }
+
+            short[] muestras = new short[framesSalida * 2];
+            for (int i = 0; i < muestras.Length; i++)
+            {
+                float v = final[i];
+                if (v > 1f) v = 1f; else if (v < -1f) v = -1f;
+                muestras[i] = (short)Math.Round(v * 32767f);
+            }
+            SonidoPcm s = new SonidoPcm();
+            s.Muestras = muestras;
+            s.Frames = framesSalida;
+            Log.Escribir("audio decodificado -> " + Path.GetFileName(ruta));
+            return s;
+        }
+    }
+
     // Mezclador polifonico con winmm waveOut: cada pulsacion crea una voz nueva
     // que suena completa aunque se solape con las anteriores.
     class MezcladorWav : IDisposable
@@ -256,9 +600,22 @@ namespace SonidosEntrada
         GCHandle[] buffersPin;
         IntPtr[] headers;
         volatile bool corriendo;
+        volatile int volumen = 100; // 0-200 %; se aplica al mezclar
 
         public bool Disponible { get; private set; }
         public string MotivoNoDisponible { get; private set; }
+
+        public int Volumen
+        {
+            get { return volumen; }
+            set
+            {
+                int v = value;
+                if (v < 0) v = 0;
+                if (v > 200) v = 200;
+                volumen = v;
+            }
+        }
 
         public MezcladorWav()
         {
@@ -390,6 +747,21 @@ namespace SonidosEntrada
                     }
                 }
             }
+
+            // Ganancia global. Por encima del 100 % se recorta para no desbordar
+            // el formato de 16 bits; el resultado suena mas fuerte sin distorsion
+            // en los picos moderados.
+            int ganancia = volumen;
+            if (ganancia != 100)
+            {
+                for (int i = 0; i < mezcla.Length; i++)
+                {
+                    int v = mezcla[i] * ganancia / 100;
+                    if (v > 32767) v = 32767;
+                    else if (v < -32768) v = -32768;
+                    mezcla[i] = (short)v;
+                }
+            }
         }
 
         public void Reproducir(SonidoPcm sonido)
@@ -490,29 +862,50 @@ namespace SonidosEntrada
             new Dictionary<string, SonidoPcm>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, PoolMedia> poolsMedia =
             new Dictionary<string, PoolMedia>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> sinMezclador =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static int volumen = 100;
 
-        // Los WAV cortos (<= 30 s) van al mezclador: latencia baja y cada pulsacion
-        // suena completa aunque se solape con otras. El resto usa MediaPlayer en pool.
+        // Volumen global en porcentaje (0-200). El mezclador aplica la ganancia
+        // directamente; MediaPlayer solo admite hasta 100 % y la recibe al
+        // empezar cada reproduccion.
+        public static int Volumen
+        {
+            get { return volumen; }
+            set
+            {
+                if (value < 0) value = 0;
+                if (value > 200) value = 200;
+                volumen = value;
+                mezclador.Volumen = value;
+            }
+        }
+
+        // Los audios cortos van al mezclador: latencia baja y cada pulsacion suena
+        // completa aunque se solape con otras. Los formatos comprimidos se decodifican
+        // a PCM con Media Foundation para que el volumen tambien les afecte. Si algo
+        // falla, se usa MediaPlayer en pool (su volumen maximo es 100 %).
         public static void Reproducir(string ruta)
         {
-            string ext = Path.GetExtension(ruta).ToLowerInvariant();
-            if (ext == ".wav" && mezclador.Disponible)
+            if (mezclador.Disponible && !sinMezclador.Contains(ruta))
             {
                 try
                 {
                     SonidoPcm pcm;
                     if (!pcmCache.TryGetValue(ruta, out pcm))
                     {
-                        pcm = LectorWav.Cargar(ruta);
+                        string ext = Path.GetExtension(ruta).ToLowerInvariant();
+                        pcm = ext == ".wav" ? LectorWav.Cargar(ruta) : LectorMedia.Cargar(ruta);
                         pcmCache[ruta] = pcm;
                     }
                     mezclador.Reproducir(pcm);
                     Log.Escribir("audio mixer -> " + Path.GetFileName(ruta));
                     return;
                 }
-                catch (NotSupportedException ex)
+                catch (Exception ex)
                 {
-                    Log.Escribir("WAV fuera del mezclador (" + ex.Message + "); se usa MediaPlayer");
+                    sinMezclador.Add(ruta);
+                    Log.Escribir("audio fuera del mezclador (" + ex.Message + "); se usa MediaPlayer");
                 }
             }
             ReproducirMedia(ruta);
@@ -539,7 +932,7 @@ namespace SonidosEntrada
             VozMedia v = new VozMedia();
             System.Windows.Media.MediaPlayer mp = new System.Windows.Media.MediaPlayer();
             v.Player = mp;
-            mp.Volume = 1.0;
+            mp.Volume = volumen >= 100 ? 1.0 : volumen / 100.0;
             mp.MediaFailed += delegate(object s, System.Windows.Media.ExceptionEventArgs e)
             {
                 v.Ocupada = false;
@@ -572,6 +965,7 @@ namespace SonidosEntrada
             long turno = ++pool.Contador;
             elegida.Turno = turno;
             elegida.Ocupada = true;
+            elegida.Player.Volume = volumen >= 100 ? 1.0 : volumen / 100.0;
             System.EventHandler alTerminar = null;
             alTerminar = delegate(object s, EventArgs e)
             {
@@ -603,6 +997,7 @@ namespace SonidosEntrada
         {
             if (string.IsNullOrEmpty(ruta)) return;
             pcmCache.Remove(ruta);
+            sinMezclador.Remove(ruta);
             PoolMedia pool;
             if (poolsMedia.TryGetValue(ruta, out pool))
             {
@@ -618,6 +1013,7 @@ namespace SonidosEntrada
         {
             mezclador.DetenerVoces();
             pcmCache.Clear();
+            sinMezclador.Clear();
             foreach (string r in new List<string>(poolsMedia.Keys)) Liberar(r);
         }
 
@@ -625,6 +1021,7 @@ namespace SonidosEntrada
         {
             DetenerTodo();
             mezclador.Cerrar();
+            LectorMedia.Cerrar();
         }
     }
 
@@ -678,6 +1075,114 @@ namespace SonidosEntrada
                 case "tecla": return T("Cualquier tecla", "Any key");
                 default: return id;
             }
+        }
+    }
+
+    // ------------------------------------------------------- Nombres de teclas
+    static class Teclas
+    {
+        [DllImport("user32.dll")]
+        static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+        // Se guarda el codigo virtual exacto: Mayus, Ctrl y Alt izquierdos y
+        // derechos son teclas independientes en el teclado visual.
+        public static int Normalizar(int vk)
+        {
+            return vk;
+        }
+
+        public static bool EsValida(int vk)
+        {
+            int n = Normalizar(vk);
+            return n > 0 && n < 255;
+        }
+
+        // Codigo virtual que produce una tecla fisica (scancode) en la
+        // distribucion activa. Si la tecla no existe, se usa el de respaldo.
+        public static int VkDeScan(int scan, int vkRespaldo)
+        {
+            uint vk = MapVirtualKey((uint)scan, 1);
+            if (vk == 0) return Normalizar(vkRespaldo);
+            return Normalizar((int)vk);
+        }
+
+        // Caracter que muestra la tecla en la distribucion activa (sin Shift).
+        public static string EtiquetaDeVk(int vk, string respaldo)
+        {
+            uint ch = MapVirtualKey((uint)vk, 2);
+            char c = (char)(ch & 0xFFFF);
+            if (c == '\0' || char.IsControl(c) || char.IsWhiteSpace(c)) return respaldo;
+            return char.ToUpperInvariant(c).ToString();
+        }
+
+        public static string Nombre(int vk)
+        {
+            int n = Normalizar(vk);
+            if (n >= 0x30 && n <= 0x39) return ((char)n).ToString();
+            if (n >= 0x41 && n <= 0x5A) return ((char)n).ToString();
+            if (n >= 0x60 && n <= 0x69) return Loc.T("Num ", "Num ") + (n - 0x60);
+            if (n >= 0x70 && n <= 0x87) return "F" + (n - 0x6F);
+            switch (n)
+            {
+                case 0x08: return Loc.T("Retroceso", "Backspace");
+                case 0x09: return "Tab";
+                case 0x0D: return Loc.T("Intro", "Enter");
+                case 0x10: return Loc.T("May\u00FAs", "Shift");
+                case 0x11: return "Ctrl";
+                case 0x12: return "Alt";
+                case 0x13: return Loc.T("Pausa", "Pause");
+                case 0x14: return Loc.T("Bloq May\u00FAs", "Caps Lock");
+                case 0x1B: return "Esc";
+                case 0x20: return Loc.T("Espacio", "Space");
+                case 0x21: return Loc.T("ReP\u00E1g", "Page Up");
+                case 0x22: return Loc.T("AvP\u00E1g", "Page Down");
+                case 0x23: return Loc.T("Fin", "End");
+                case 0x24: return Loc.T("Inicio", "Home");
+                case 0x25: return "\u2190";
+                case 0x26: return "\u2191";
+                case 0x27: return "\u2192";
+                case 0x28: return "\u2193";
+                case 0x2C: return Loc.T("Impr Pant", "Print Screen");
+                case 0x2D: return "Insert";
+                case 0x2E: return Loc.T("Supr", "Delete");
+                case 0x5B:
+                case 0x5C: return "Win";
+                case 0x5D: return Loc.T("Men\u00FA", "Menu");
+                case 0x5F: return Loc.T("Suspender", "Sleep");
+                case 0x6A: return "Num *";
+                case 0x6B: return "Num +";
+                case 0x6C: return "Num ,";
+                case 0x6D: return "Num -";
+                case 0x6E: return "Num .";
+                case 0x6F: return "Num /";
+                case 0x90: return Loc.T("Bloq Num", "Num Lock");
+                case 0x91: return Loc.T("Bloq Despl", "Scroll Lock");
+                case 0xA0: return Loc.T("May\u00FAs izq", "Left Shift");
+                case 0xA1: return Loc.T("May\u00FAs der", "Right Shift");
+                case 0xA2: return Loc.T("Ctrl izq", "Left Ctrl");
+                case 0xA3: return Loc.T("Ctrl der", "Right Ctrl");
+                case 0xA4: return Loc.T("Alt izq", "Left Alt");
+                case 0xA5: return Loc.T("Alt der", "Right Alt");
+                case 0xA6: return Loc.T("Atr\u00E1s", "Back");
+                case 0xA7: return Loc.T("Avanzar", "Forward");
+                case 0xA8: return Loc.T("Actualizar", "Refresh");
+                case 0xA9: return Loc.T("Detener", "Stop");
+                case 0xAA: return Loc.T("Buscar", "Search");
+                case 0xAB: return Loc.T("Favoritos", "Favorites");
+                case 0xAC: return Loc.T("Inicio", "Home");
+                case 0xAD: return Loc.T("Silencio", "Mute");
+                case 0xAE: return Loc.T("Volumen -", "Volume Down");
+                case 0xAF: return Loc.T("Volumen +", "Volume Up");
+                case 0xB0: return Loc.T("Siguiente pista", "Next Track");
+                case 0xB1: return Loc.T("Pista anterior", "Previous Track");
+                case 0xB2: return Loc.T("Detener", "Stop");
+                case 0xB3: return Loc.T("Reproducir/Pausa", "Play/Pause");
+            }
+            // Teclas de signos: mostrar el caracter de la distribucion activa.
+            uint ch = MapVirtualKey((uint)n, 2);
+            char c = (char)(ch & 0xFFFF);
+            if (!char.IsControl(c) && c != '\0') return char.ToUpperInvariant(c).ToString();
+            return Loc.T("Tecla ", "Key ") + n.ToString("X2");
         }
     }
 
@@ -868,6 +1373,247 @@ namespace SonidosEntrada
         }
     }
 
+    // ------------------------------------------------------- Barra de volumen
+    class SliderVolumen : Control
+    {
+        const int MINIMO = 0;
+        const int MAXIMO = 200;
+        const int MARGEN = 10;
+
+        int valor = 100;
+        bool arrastrando;
+        bool sobre;
+        bool enfocado;
+
+        public event EventHandler ValorCambiado;
+        public event EventHandler ValorFinalizado;
+
+        public SliderVolumen()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw |
+                     ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Size = new Size(108, 24);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            AccessibleRole = AccessibleRole.Slider;
+        }
+
+        public int Valor
+        {
+            get { return valor; }
+            set
+            {
+                int v = value;
+                if (v < MINIMO) v = MINIMO;
+                if (v > MAXIMO) v = MAXIMO;
+                if (v == valor) return;
+                valor = v;
+                Invalidate();
+                if (ValorCambiado != null) ValorCambiado(this, EventArgs.Empty);
+            }
+        }
+
+        // Cambia el valor sin disparar eventos (para cargar la configuracion).
+        public void Establecer(int v)
+        {
+            if (v < MINIMO) v = MINIMO;
+            if (v > MAXIMO) v = MAXIMO;
+            valor = v;
+            Invalidate();
+        }
+
+        int XDeValor()
+        {
+            int ancho = Width - MARGEN * 2;
+            if (ancho <= 0) return MARGEN;
+            return MARGEN + (int)Math.Round((double)(valor - MINIMO) * ancho / (MAXIMO - MINIMO));
+        }
+
+        void ValorDesdeX(int x)
+        {
+            int ancho = Width - MARGEN * 2;
+            if (ancho <= 0) return;
+            double f = (double)(x - MARGEN) / ancho;
+            if (f < 0) f = 0;
+            if (f > 1) f = 1;
+            int v = (int)Math.Round(MINIMO + f * (MAXIMO - MINIMO));
+            // Pasos de 5: asi es facil dejar 100, 150 o 200.
+            v = (int)Math.Round(v / 5.0) * 5;
+            Valor = v;
+        }
+
+        void AvisarFinal()
+        {
+            if (ValorFinalizado != null) ValorFinalizado(this, EventArgs.Empty);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            int centroY = Height / 2;
+            int x0 = MARGEN;
+            int x1 = Width - MARGEN;
+            int ancho = x1 - x0;
+            int grosor = 5;
+            int y = centroY - grosor / 2;
+
+            if (enfocado)
+            {
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb(40, 79, 70, 229)))
+                    g.FillEllipse(halo, XDeValor() - 13, centroY - 13, 26, 26);
+            }
+
+            using (GraphicsPath pista = Dibujo.FormaRedondeada(new Rectangle(x0, y, ancho, grosor), grosor / 2))
+            using (SolidBrush fondo = new SolidBrush(Color.FromArgb(226, 232, 240)))
+                g.FillPath(fondo, pista);
+
+            int xValor = XDeValor();
+            int xMedio = x0 + ancho / 2;
+            int xNormal = Math.Min(xValor, xMedio);
+            if (xNormal > x0)
+            {
+                using (GraphicsPath relleno = Dibujo.FormaRedondeada(
+                    new Rectangle(x0, y, xNormal - x0, grosor), grosor / 2))
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(79, 70, 229)))
+                    g.FillPath(br, relleno);
+            }
+            if (xValor > xMedio)
+            {
+                using (GraphicsPath refuerzo = Dibujo.FormaRedondeada(
+                    new Rectangle(xMedio, y, xValor - xMedio, grosor), grosor / 2))
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(245, 158, 11)))
+                    g.FillPath(br, refuerzo);
+            }
+
+            // Marca del 100 %: referencia entre volumen normal y refuerzo.
+            using (Pen marca = new Pen(Color.FromArgb(190, 255, 255, 255), 1.5f))
+                g.DrawLine(marca, xMedio, y - 2, xMedio, y + grosor + 1);
+
+            int d = sobre || arrastrando ? 16 : 14;
+            int tx = xValor - d / 2;
+            int ty = centroY - d / 2;
+            using (SolidBrush sombra = new SolidBrush(Color.FromArgb(35, 15, 23, 42)))
+                g.FillEllipse(sombra, tx, ty + 1, d, d);
+            using (SolidBrush perilla = new SolidBrush(Color.White))
+                g.FillEllipse(perilla, tx, ty, d, d);
+            Color borde = valor > 100 ? Color.FromArgb(245, 158, 11) : Color.FromArgb(79, 70, 229);
+            using (Pen p = new Pen(borde, 2f))
+                g.DrawEllipse(p, tx, ty, d - 1, d - 1);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            arrastrando = true;
+            Capture = true;
+            Focus();
+            ValorDesdeX(e.X);
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (arrastrando)
+            {
+                ValorDesdeX(e.X);
+                return;
+            }
+            bool dentro = e.X >= MARGEN - 8 && e.X <= Width - MARGEN + 8;
+            if (dentro != sobre)
+            {
+                sobre = dentro;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || !arrastrando) return;
+            arrastrando = false;
+            Capture = false;
+            Invalidate();
+            AvisarFinal();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!arrastrando && sobre)
+            {
+                sobre = false;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Valor = valor + (e.Delta > 0 ? 5 : -5);
+            AvisarFinal();
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.Left:
+                case Keys.Right:
+                case Keys.Up:
+                case Keys.Down:
+                case Keys.PageUp:
+                case Keys.PageDown:
+                case Keys.Home:
+                case Keys.End:
+                    return true;
+                default:
+                    return base.IsInputKey(keyData);
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            int nuevo = valor;
+            switch (e.KeyCode)
+            {
+                case Keys.Left:
+                case Keys.Down: nuevo -= 5; break;
+                case Keys.Right:
+                case Keys.Up: nuevo += 5; break;
+                case Keys.PageDown: nuevo -= 10; break;
+                case Keys.PageUp: nuevo += 10; break;
+                case Keys.Home: nuevo = MINIMO; break;
+                case Keys.End: nuevo = MAXIMO; break;
+                default: return;
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Valor = nuevo;
+            AvisarFinal();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            enfocado = true;
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            enfocado = false;
+            Invalidate();
+        }
+    }
+
     // ------------------------------------------------------------- Fila/card
     class FilaEvento : Panel
     {
@@ -879,6 +1625,7 @@ namespace SonidosEntrada
         readonly Label lblArchivo;
         readonly Button btnElegir;
         readonly Button btnProbar;
+        readonly Button btnTeclas;
 
         public FilaEvento(Evento ev, VentanaPrincipal ventana, ToolTip tip)
         {
@@ -959,6 +1706,33 @@ namespace SonidosEntrada
             btnProbar.MouseLeave += delegate { ventana.CursorSobreProbar(false); };
             Controls.Add(btnProbar);
 
+            if (Evento.Id == "tecla")
+            {
+                lblArchivo.Size = new Size(244, 18);
+                btnElegir.Location = new Point(406, 16);
+                btnElegir.Size = new Size(92, 30);
+                btnProbar.Location = new Point(506, 16);
+                btnProbar.Size = new Size(72, 30);
+
+                btnTeclas = new Button();
+                btnTeclas.Location = new Point(326, 16);
+                btnTeclas.Size = new Size(74, 30);
+                btnTeclas.Text = Loc.T("Teclas\u2026", "Keys\u2026");
+                btnTeclas.FlatStyle = FlatStyle.Flat;
+                btnTeclas.FlatAppearance.BorderSize = 0;
+                btnTeclas.FlatAppearance.MouseOverBackColor = Color.FromArgb(224, 231, 255);
+                btnTeclas.FlatAppearance.MouseDownBackColor = Color.FromArgb(199, 210, 254);
+                btnTeclas.BackColor = Color.FromArgb(238, 242, 255);
+                btnTeclas.ForeColor = Color.FromArgb(67, 56, 202);
+                btnTeclas.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+                btnTeclas.UseVisualStyleBackColor = false;
+                btnTeclas.TabStop = false;
+                btnTeclas.Cursor = Cursors.Hand;
+                btnTeclas.Click += delegate { ventana.AbrirTeclas(); };
+                Controls.Add(btnTeclas);
+                tip.SetToolTip(btnTeclas, Loc.T("Elegir sonidos distintos para teclas concretas",
+                                                "Choose different sounds for individual keys"));
+            }
 
             tip.SetToolTip(btnElegir, Loc.T("Elegir un archivo de sonido para esta acci\u00F3n", "Choose a sound file for this action"));
             tip.SetToolTip(btnProbar, Loc.T("Escuchar el sonido asignado", "Play the assigned sound"));
@@ -1014,6 +1788,12 @@ namespace SonidosEntrada
             lblNombre.Text = Evento.Nombre;
             btnElegir.Text = Loc.T("Elegir\u2026", "Choose\u2026");
             btnProbar.Text = Loc.T("Probar", "Test");
+            if (btnTeclas != null)
+            {
+                btnTeclas.Text = Loc.T("Teclas\u2026", "Keys\u2026");
+                tip.SetToolTip(btnTeclas, Loc.T("Elegir sonidos distintos para teclas concretas",
+                                                "Choose different sounds for individual keys"));
+            }
             tip.SetToolTip(btnElegir, Loc.T("Elegir un archivo de sonido para esta acci\u00F3n", "Choose a sound file for this action"));
             tip.SetToolTip(btnProbar, Loc.T("Escuchar el sonido asignado", "Play the assigned sound"));
             ActualizarVista();
@@ -1074,14 +1854,19 @@ namespace SonidosEntrada
         readonly List<Evento> eventos = new List<Evento>();
         readonly Dictionary<string, Evento> porId = new Dictionary<string, Evento>();
         readonly Dictionary<string, FilaEvento> filas = new Dictionary<string, FilaEvento>();
+        readonly Dictionary<int, string> teclasPorVk = new Dictionary<int, string>();
         readonly HashSet<int> teclasPulsadas = new HashSet<int>();
 
         bool activado = true;
+        int volumen = 100;
         bool cargandoInicio = false;
         bool salirDeVerdad = false;
         bool avisoBandejaMostrado = false;
         bool cursorSobreProbar = false;
         bool menuBandejaArmado = false;
+        bool capturandoTecla = false;
+        bool pausarTeclado = false;
+        bool dialogoTeclasAbierto = false;
         string aviso = null;
         Color avisoColor = Color.FromArgb(220, 38, 38);
 
@@ -1098,7 +1883,10 @@ namespace SonidosEntrada
         Label lblPie;
         Label lblIdioma;
         Label lblActivar;
+        Label lblVolumen;
+        Label lblVolumenPct;
         ToggleSwitch interruptorGlobal;
+        SliderVolumen sliderVolumen;
         ComboBox cboIdioma;
         Button btnUnSonido;
         CheckBox chkInicio;
@@ -1185,7 +1973,23 @@ namespace SonidosEntrada
                     if (partes[0] == "@ajustes")
                     {
                         activado = partes[1] == "1";
-                        Loc.Idioma = partes[2].Trim().ToLowerInvariant() == "en" ? "en" : "es";
+                        string[] ajustes = partes[2].Split(new char[] { '|' });
+                        Loc.Idioma = ajustes[0].Trim().ToLowerInvariant() == "en" ? "en" : "es";
+                        int vol;
+                        if (ajustes.Length > 1 && int.TryParse(ajustes[1].Trim(), out vol))
+                        {
+                            if (vol < 0) vol = 0;
+                            if (vol > 200) vol = 200;
+                            volumen = vol;
+                        }
+                        continue;
+                    }
+                    if (partes[0] == "@tecla")
+                    {
+                        int vk;
+                        if (int.TryParse(partes[1].Trim(), out vk) && Teclas.EsValida(vk) &&
+                            partes[2].Trim().Length > 0)
+                            teclasPorVk[Teclas.Normalizar(vk)] = partes[2];
                         continue;
                     }
                     Evento ev;
@@ -1206,14 +2010,22 @@ namespace SonidosEntrada
             {
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("# Sonidos de Entrada configuration");
-                sb.AppendLine("# Format: @settings|enabled(1/0)|language(es/en)");
+                sb.AppendLine("# Format: @settings|enabled(1/0)|language(es/en)|volume(0-200)");
                 sb.AppendLine("#         id|enabled(1/0)|sound_path");
+                sb.AppendLine("#         @tecla|virtual_key|sound_path   (optional per-key sound)");
                 sb.Append("@ajustes|").Append(activado ? '1' : '0').Append('|')
-                  .Append(Loc.Idioma).AppendLine();
+                  .Append(Loc.Idioma).Append('|').Append(volumen).AppendLine();
                 foreach (Evento ev in eventos)
                 {
                     sb.Append(ev.Id).Append('|').Append(ev.Activo ? '1' : '0').Append('|')
                       .Append(Relativizar(ev.Ruta)).AppendLine();
+                }
+                List<int> claves = new List<int>(teclasPorVk.Keys);
+                claves.Sort();
+                foreach (int vk in claves)
+                {
+                    sb.Append("@tecla|").Append(vk).Append('|')
+                      .Append(Relativizar(teclasPorVk[vk])).AppendLine();
                 }
                 File.WriteAllText(rutaConfig, sb.ToString(), new UTF8Encoding(false));
             }
@@ -1233,7 +2045,10 @@ namespace SonidosEntrada
         {
             try
             {
-                string full = Path.GetFullPath(ruta);
+                if (string.IsNullOrEmpty(ruta)) return ruta;
+                string full = Path.IsPathRooted(ruta)
+                    ? Path.GetFullPath(ruta)
+                    : Path.GetFullPath(Path.Combine(carpetaBase, ruta));
                 string baseDir = Path.GetFullPath(carpetaBase);
                 if (!baseDir.EndsWith(Path.DirectorySeparatorChar.ToString())) baseDir += Path.DirectorySeparatorChar;
                 if (full.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase)) return full.Substring(baseDir.Length);
@@ -1323,7 +2138,7 @@ namespace SonidosEntrada
             lblEstadoSub.AutoSize = false;
             lblEstadoSub.AutoEllipsis = true;
             lblEstadoSub.Location = new Point(46, 29);
-            lblEstadoSub.Size = new Size(415, 18);
+            lblEstadoSub.Size = new Size(240, 18);
             lblEstadoSub.Font = new Font("Segoe UI", 8.25f);
             lblEstadoSub.ForeColor = TextoSecundario;
             lblEstadoSub.BackColor = Color.White;
@@ -1346,6 +2161,39 @@ namespace SonidosEntrada
             interruptorGlobal.EncendidoCambiado += delegate { EstablecerActivado(interruptorGlobal.Encendido); };
             pnlToolbar.Controls.Add(interruptorGlobal);
             lblActivar.Location = new Point(556 - lblActivar.Width, 18);
+
+            lblVolumen = new Label();
+            lblVolumen.AutoSize = true;
+            lblVolumen.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblVolumen.ForeColor = TextoSecundario;
+            lblVolumen.BackColor = Color.White;
+            lblVolumen.Text = Loc.T("Volumen", "Volume");
+            pnlToolbar.Controls.Add(lblVolumen);
+
+            sliderVolumen = new SliderVolumen();
+            sliderVolumen.Location = new Point(352, 16);
+            sliderVolumen.Size = new Size(100, 24);
+            sliderVolumen.AccessibleName = Loc.T("Volumen", "Volume");
+            sliderVolumen.Establecer(volumen);
+            sliderVolumen.ValorCambiado += delegate { AplicarVolumen(sliderVolumen.Valor, false); };
+            sliderVolumen.ValorFinalizado += delegate { AplicarVolumen(sliderVolumen.Valor, true); };
+            pnlToolbar.Controls.Add(sliderVolumen);
+            tooltip.SetToolTip(sliderVolumen, Loc.T(
+                "Volumen del sonido. Arrastra hasta 200 % para subirlo m\u00E1s.",
+                "Sound volume. Drag up to 200% to make it louder."));
+
+            lblVolumenPct = new Label();
+            lblVolumenPct.AutoSize = false;
+            lblVolumenPct.Location = new Point(458, 19);
+            lblVolumenPct.Size = new Size(42, 18);
+            lblVolumenPct.TextAlign = ContentAlignment.MiddleLeft;
+            lblVolumenPct.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            lblVolumenPct.ForeColor = Acento;
+            lblVolumenPct.BackColor = Color.White;
+            lblVolumenPct.Text = volumen + "%";
+            pnlToolbar.Controls.Add(lblVolumenPct);
+            lblVolumen.Location = new Point(344 - lblVolumen.Width, 19);
+            AplicarVolumen(volumen, false);
 
             lblSeccion = new Label();
             lblSeccion.AutoSize = true;
@@ -1403,8 +2251,8 @@ namespace SonidosEntrada
 
             lblPie = new Label();
             lblPie.AutoSize = true;
-            lblPie.Text = Loc.T("Arrastra un audio a cada fila  \u00B7  WAV, MP3, WMA, M4A, FLAC u OGG",
-                                "Drag an audio file onto each row  \u00B7  WAV, MP3, WMA, M4A, FLAC or OGG");
+            lblPie.Text = Loc.T("Arrastra un audio a una fila  \u00B7  WAV, MP3, WMA, M4A, FLAC u OGG",
+                                "Drag audio onto a row  \u00B7  WAV, MP3, WMA, M4A, FLAC or OGG");
             lblPie.Font = new Font("Segoe UI", 8f);
             lblPie.ForeColor = TextoSecundario;
             lblPie.BackColor = Fondo;
@@ -1579,16 +2427,41 @@ namespace SonidosEntrada
             Log.Escribir("idioma=" + idioma);
         }
 
+        void AplicarVolumen(int valor, bool guardar)
+        {
+            volumen = valor;
+            AudioEngine.Volumen = valor;
+            if (lblVolumenPct != null)
+            {
+                lblVolumenPct.Text = valor + "%";
+                lblVolumenPct.ForeColor = valor > 100 ? Color.FromArgb(217, 119, 6) : Acento;
+            }
+            if (guardar)
+            {
+                GuardarConfig();
+                Log.Escribir("volumen=" + valor);
+            }
+        }
+
         void AplicarIdioma()
         {
             Text = Loc.Titulo;
             lblIdioma.Text = Loc.T("Idioma", "Language");
             lblIdioma.Location = new Point(508 - lblIdioma.Width, 17);
+            if (lblVolumen != null)
+            {
+                lblVolumen.Text = Loc.T("Volumen", "Volume");
+                lblVolumen.Location = new Point(344 - lblVolumen.Width, 19);
+                sliderVolumen.AccessibleName = Loc.T("Volumen", "Volume");
+                tooltip.SetToolTip(sliderVolumen, Loc.T(
+                    "Volumen del sonido. Arrastra hasta 200 % para subirlo m\u00E1s.",
+                    "Sound volume. Drag up to 200% to make it louder."));
+            }
             foreach (Evento ev in eventos) ev.Nombre = Loc.NombreEvento(ev.Id);
             lblSeccion.Text = Loc.T("\u00BFQU\u00C9 DEBE SONAR?", "WHAT SHOULD PLAY?");
             chkInicio.Text = Loc.T("Iniciar con Windows", "Start with Windows");
-            lblPie.Text = Loc.T("Arrastra un audio a cada fila  \u00B7  WAV, MP3, WMA, M4A, FLAC u OGG",
-                                "Drag an audio file onto each row  \u00B7  WAV, MP3, WMA, M4A, FLAC or OGG");
+            lblPie.Text = Loc.T("Arrastra un audio a una fila  \u00B7  WAV, MP3, WMA, M4A, FLAC u OGG",
+                                "Drag audio onto a row  \u00B7  WAV, MP3, WMA, M4A, FLAC or OGG");
             lblPie.Location = new Point(616 - lblPie.Width, 603);
             btnUnSonido.Text = Loc.T("Un sonido para todo", "One sound for all");
             tooltip.SetToolTip(btnUnSonido, Loc.T("Elegir un sonido y aplicarlo a todas las acciones",
@@ -1753,16 +2626,16 @@ namespace SonidosEntrada
                 "Audio files (*.wav;*.mp3;*.wma;*.m4a;*.aac;*.flac;*.ogg;*.opus)|*.wav;*.mp3;*.wma;*.m4a;*.aac;*.flac;*.ogg;*.opus|All files (*.*)|*.*");
         }
 
-        public void ElegirSonido(Evento ev)
+        public string ElegirArchivoAudio(IWin32Window propietario, string rutaActual, string titulo)
         {
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
-                dlg.Title = Loc.T("Elegir sonido para: ", "Choose a sound for: ") + ev.Nombre;
+                dlg.Title = titulo;
                 dlg.Filter = FiltroAudio();
                 dlg.CheckFileExists = true;
                 try
                 {
-                    string actual = ResolverRuta(ev.Ruta);
+                    string actual = ResolverRuta(rutaActual);
                     if (actual != null)
                     {
                         dlg.InitialDirectory = Path.GetDirectoryName(actual);
@@ -1770,8 +2643,17 @@ namespace SonidosEntrada
                     }
                 }
                 catch { }
-                if (dlg.ShowDialog(this) == DialogResult.OK) AsignarSonido(ev, dlg.FileName);
+                DialogResult r = propietario != null ? dlg.ShowDialog(propietario) : dlg.ShowDialog();
+                if (r == DialogResult.OK) return dlg.FileName;
+                return null;
             }
+        }
+
+        public void ElegirSonido(Evento ev)
+        {
+            string archivo = ElegirArchivoAudio(this, ev.Ruta,
+                Loc.T("Elegir sonido para: ", "Choose a sound for: ") + ev.Nombre);
+            if (archivo != null) AsignarSonido(ev, archivo);
         }
 
         void ElegirSonidoParaTodo()
@@ -1781,13 +2663,9 @@ namespace SonidosEntrada
 
         void ElegirSonidoParaTodo(bool desdeBandeja)
         {
-            using (OpenFileDialog dlg = new OpenFileDialog())
-            {
-                dlg.Title = Loc.T("Elegir un sonido para todas las acciones", "Choose one sound for every action");
-                dlg.Filter = FiltroAudio();
-                dlg.CheckFileExists = true;
-                if (dlg.ShowDialog(this) == DialogResult.OK) AplicarSonidoATodos(dlg.FileName, desdeBandeja);
-            }
+            string archivo = ElegirArchivoAudio(this, null,
+                Loc.T("Elegir un sonido para todas las acciones", "Choose one sound for every action"));
+            if (archivo != null) AplicarSonidoATodos(archivo, desdeBandeja);
         }
 
         void AplicarSonidoATodos(string archivo)
@@ -1927,6 +2805,167 @@ namespace SonidosEntrada
                 Log.Escribir("Error al probar: " + ex.Message);
                 MostrarAviso(Loc.T("No se pudo reproducir ese sonido", "That sound could not be played"));
             }
+        }
+
+        // ---------------------------------------------------- sonidos por tecla
+        public bool CapturandoTecla
+        {
+            get { return capturandoTecla; }
+            set { capturandoTecla = value; }
+        }
+
+        public void AbrirTeclas()
+        {
+            if (dialogoTeclasAbierto) return;
+            dialogoTeclasAbierto = true;
+            pausarTeclado = true;
+            try
+            {
+                using (DialogoTeclas dlg = new DialogoTeclas(this))
+                {
+                    dlg.ShowDialog(this);
+                }
+            }
+            finally
+            {
+                pausarTeclado = false;
+                dialogoTeclasAbierto = false;
+            }
+        }
+
+        public Dictionary<int, string> ObtenerTeclas()
+        {
+            return new Dictionary<int, string>(teclasPorVk);
+        }
+
+        public string RutaDeTecla(int vk)
+        {
+            string ruta;
+            if (teclasPorVk.TryGetValue(Teclas.Normalizar(vk), out ruta)) return ruta;
+            return null;
+        }
+
+        public bool ValidarYProbarAudio(string archivo, out string rutaRelativa, out string error)
+        {
+            rutaRelativa = null;
+            error = null;
+            if (string.IsNullOrEmpty(archivo) || !File.Exists(archivo))
+            {
+                error = Loc.T("El archivo seleccionado no existe", "The selected file does not exist");
+                return false;
+            }
+            string ext = Path.GetExtension(archivo).ToLowerInvariant();
+            if (Array.IndexOf(ExtensionesAudio, ext) < 0)
+            {
+                error = Loc.T("Ese formato de archivo no es compatible.\n\nUsa un archivo WAV, MP3, WMA, M4A/AAC, FLAC u OGG.",
+                              "That file format is not supported.\n\nUse a WAV, MP3, WMA, M4A/AAC, FLAC or OGG file.");
+                return false;
+            }
+            string full = Path.GetFullPath(archivo);
+            try
+            {
+                AudioEngine.Reproducir(full);
+            }
+            catch (Exception ex)
+            {
+                Log.Escribir("No se pudo previsualizar " + full + ": " + ex.Message);
+                error = Loc.T("No se pudo reproducir ese archivo de audio.\n\n", "That audio file could not be played.\n\n") + ex.Message;
+                return false;
+            }
+            rutaRelativa = Relativizar(full);
+            return true;
+        }
+
+        public bool AsignarSonidoATecla(int vk, string archivo, out string error)
+        {
+            error = null;
+            int n = Teclas.Normalizar(vk);
+            if (!Teclas.EsValida(n))
+            {
+                error = Loc.T("Esa tecla no se puede asignar", "That key cannot be assigned");
+                return false;
+            }
+            string rutaRelativa;
+            if (!ValidarYProbarAudio(archivo, out rutaRelativa, out error)) return false;
+            string anterior;
+            if (teclasPorVk.TryGetValue(n, out anterior))
+            {
+                string rutaAnterior = ResolverRuta(anterior);
+                string rutaNueva = ResolverRuta(rutaRelativa);
+                if (rutaAnterior != null && !string.Equals(rutaAnterior, rutaNueva, StringComparison.OrdinalIgnoreCase))
+                    AudioEngine.Liberar(rutaAnterior);
+            }
+            teclasPorVk[n] = rutaRelativa;
+            GuardarConfig();
+            Log.Escribir("Sonido de tecla asignado vk=" + n + " (" + Teclas.Nombre(n) + ") -> " + rutaRelativa);
+            MostrarExito(Loc.T("Sonido de tecla guardado", "Key sound saved"));
+            return true;
+        }
+
+        public bool AplicarSonidoATodoElTeclado(string archivo, out string error)
+        {
+            error = null;
+            string rutaRelativa;
+            if (!ValidarYProbarAudio(archivo, out rutaRelativa, out error)) return false;
+            string rutaNueva = ResolverRuta(rutaRelativa);
+            HashSet<string> liberar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<int, string> par in teclasPorVk)
+            {
+                string r = ResolverRuta(par.Value);
+                if (r != null) liberar.Add(r);
+            }
+            Evento tecla;
+            if (porId.TryGetValue("tecla", out tecla))
+            {
+                string anterior = ResolverRuta(tecla.Ruta);
+                if (anterior != null) liberar.Add(anterior);
+                tecla.Ruta = rutaRelativa;
+                tecla.Activo = true;
+                FilaEvento fila;
+                if (filas.TryGetValue("tecla", out fila)) fila.ActualizarVista();
+            }
+            teclasPorVk.Clear();
+            if (rutaNueva != null) liberar.Remove(rutaNueva);
+            foreach (string r in liberar) AudioEngine.Liberar(r);
+            GuardarConfig();
+            Log.Escribir("Sonido aplicado a todo el teclado (sin sonidos por tecla) -> " + rutaRelativa);
+            MostrarExito(Loc.T("Todo el teclado usa el mismo sonido", "Every key uses the same sound"));
+            return true;
+        }
+
+        public bool ProbarSonidoDeTecla(int vk, out string error)
+        {
+            error = null;
+            string ruta = ResolverRuta(RutaDeTecla(Teclas.Normalizar(vk)));
+            if (ruta == null)
+            {
+                error = Loc.T("No se encuentra el archivo de esta tecla", "The sound file for this key was not found");
+                return false;
+            }
+            try
+            {
+                AudioEngine.Reproducir(ruta);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Escribir("Error al probar tecla: " + ex.Message);
+                error = Loc.T("No se pudo reproducir ese sonido", "That sound could not be played");
+                return false;
+            }
+        }
+
+        public void QuitarSonidoDeTecla(int vk)
+        {
+            int n = Teclas.Normalizar(vk);
+            string anterior;
+            if (!teclasPorVk.TryGetValue(n, out anterior)) return;
+            teclasPorVk.Remove(n);
+            string ruta = ResolverRuta(anterior);
+            if (ruta != null) AudioEngine.Liberar(ruta);
+            GuardarConfig();
+            Log.Escribir("Sonido de tecla quitado vk=" + n);
+            MostrarExito(Loc.T("Sonido de tecla quitado", "Key sound removed"));
         }
 
         protected override void WndProc(ref Message m)
@@ -2084,6 +3123,8 @@ namespace SonidosEntrada
             {
                 try
                 {
+                    if (capturandoTecla)
+                        return Nativo.CallNextHookEx(hTeclado, nCode, wParam, lParam);
                     int msg = wParam.ToInt32();
                     if (msg == Nativo.WM_KEYDOWN || msg == Nativo.WM_SYSKEYDOWN ||
                         msg == Nativo.WM_KEYUP || msg == Nativo.WM_SYSKEYUP)
@@ -2094,7 +3135,8 @@ namespace SonidosEntrada
                         bool abajo = (msg == Nativo.WM_KEYDOWN || msg == Nativo.WM_SYSKEYDOWN);
                         if (abajo)
                         {
-                            if (teclasPulsadas.Add(vk)) Disparar("tecla", inyectado);
+                            if (teclasPulsadas.Add(vk) && !pausarTeclado)
+                                DispararTecla(vk, inyectado);
                         }
                         else
                         {
@@ -2108,6 +3150,36 @@ namespace SonidosEntrada
                 }
             }
             return Nativo.CallNextHookEx(hTeclado, nCode, wParam, lParam);
+        }
+
+        void DispararTecla(int vk, bool inyectado)
+        {
+            int n = Teclas.Normalizar(vk);
+            string rutaTecla;
+            if (!teclasPorVk.TryGetValue(n, out rutaTecla))
+            {
+                Disparar("tecla", inyectado);
+                return;
+            }
+            try
+            {
+                if (!activado) return;
+                string ruta = ResolverRuta(rutaTecla);
+                if (ruta == null)
+                {
+                    Log.Escribir("trigger tecla " + n + " (" + Teclas.Nombre(n) + ")" +
+                                 (inyectado ? " [inyectado]" : " [real]") + " (archivo no encontrado)");
+                    return;
+                }
+                Log.Escribir("trigger tecla " + n + " (" + Teclas.Nombre(n) + ")" +
+                             (inyectado ? " [inyectado]" : " [real]") + " -> " + Path.GetFileName(ruta));
+                AudioEngine.Reproducir(ruta);
+            }
+            catch (Exception ex)
+            {
+                Log.Escribir("Error audio en tecla " + n + ": " + ex.Message);
+                MostrarAviso(Loc.T("No se pudo reproducir el sonido", "The sound could not be played"));
+            }
         }
 
         void Disparar(string id, bool inyectado)
@@ -2177,6 +3249,835 @@ namespace SonidosEntrada
         }
     }
 
+    // --------------------------------------------------------- Dialogo teclas
+    class TecladoVisual : Control
+    {
+        class TeclaDibujo
+        {
+            public int Vk;
+            public string Texto;
+            public float X, Y, Ancho, Alto;
+            public Rectangle Rect;
+        }
+
+        const float UNIDADES_ANCHO = 23f;
+        const float UNIDADES_ALTO = 6f;
+        const float MARGEN = 14f;
+        const int SEPARACION = 3;
+
+        readonly List<TeclaDibujo> teclas = new List<TeclaDibujo>();
+        readonly HashSet<int> asignadas = new HashSet<int>();
+        readonly Font fuente;
+        int seleccionada = 0;
+        TeclaDibujo sobre;
+
+        public event Action<int> TeclaPulsada;
+
+        public TecladoVisual()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(241, 245, 249);
+            TabStop = false;
+            fuente = new Font("Segoe UI", 7.5f, FontStyle.Bold);
+            ConstruirTeclas();
+        }
+
+        public void EstablecerEstado(int vkSeleccionada, ICollection<int> vksAsignadas)
+        {
+            seleccionada = vkSeleccionada;
+            asignadas.Clear();
+            if (vksAsignadas != null)
+                foreach (int vk in vksAsignadas) asignadas.Add(vk);
+            Invalidate();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) fuente.Dispose();
+            base.Dispose(disposing);
+        }
+
+        void Agregar(int vk, string texto, float x, float y, float ancho, float alto)
+        {
+            TeclaDibujo k = new TeclaDibujo();
+            k.Vk = vk;
+            k.Texto = texto;
+            k.X = x;
+            k.Y = y;
+            k.Ancho = ancho;
+            k.Alto = alto;
+            teclas.Add(k);
+        }
+
+        // Teclas de letras, numeros y signos: se parte del codigo fisico
+        // (scancode) para que la posicion y el simbolo mostrados coincidan
+        // con la distribucion de teclado activa en Windows.
+        void AgregarScan(int scan, int vkRespaldo, string respaldo, float x, float y)
+        {
+            AgregarScan(scan, vkRespaldo, respaldo, x, y, 1f, 1f);
+        }
+
+        void AgregarScan(int scan, int vkRespaldo, string respaldo, float x, float y, float ancho, float alto)
+        {
+            int vk = Teclas.VkDeScan(scan, vkRespaldo);
+            Agregar(vk, Teclas.EtiquetaDeVk(vk, respaldo), x, y, ancho, alto);
+        }
+
+        void AgregarFilaScan(int[] scans, int[] vksRespaldo, string[] textos, float x0, float y)
+        {
+            for (int i = 0; i < scans.Length; i++)
+                AgregarScan(scans[i], vksRespaldo[i], textos[i], x0 + i, y);
+        }
+
+        void ConstruirTeclas()
+        {
+            // Fila de funcion + navegacion superior
+            Agregar(0x1B, "Esc", 0f, 0f, 1f, 0.8f);
+            for (int i = 0; i < 4; i++)
+                Agregar(0x70 + i, "F" + (i + 1), 1.5f + i, 0f, 1f, 0.8f);
+            for (int i = 0; i < 4; i++)
+                Agregar(0x74 + i, "F" + (i + 5), 6f + i, 0f, 1f, 0.8f);
+            for (int i = 0; i < 4; i++)
+                Agregar(0x78 + i, "F" + (i + 9), 10.5f + i, 0f, 1f, 0.8f);
+            Agregar(0x2C, "PrtSc", 15.5f, 0f, 1f, 0.8f);
+            Agregar(0x91, "ScrLk", 16.5f, 0f, 1f, 0.8f);
+            Agregar(0x13, "Pause", 17.5f, 0f, 1f, 0.8f);
+
+            // Fila de numeros
+            AgregarScan(0x29, 0xDC, "`", 0f, 1f);
+            AgregarFilaScan(new int[] { 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B },
+                            new int[] { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30 },
+                            new string[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
+                            1f, 1f);
+            AgregarScan(0x0C, 0xBD, "-", 11f, 1f);
+            AgregarScan(0x0D, 0xBB, "=", 12f, 1f);
+            Agregar(0x08, "Back", 13f, 1f, 2f, 1f);
+            Agregar(0x2D, "Ins", 15.5f, 1f, 1f, 1f);
+            Agregar(0x24, "Home", 16.5f, 1f, 1f, 1f);
+            Agregar(0x21, "PgUp", 17.5f, 1f, 1f, 1f);
+            Agregar(0x90, "Num", 19f, 1f, 1f, 1f);
+            Agregar(0x6F, "/", 20f, 1f, 1f, 1f);
+            Agregar(0x6A, "*", 21f, 1f, 1f, 1f);
+            Agregar(0x6D, "-", 22f, 1f, 1f, 1f);
+
+            // Fila QWERTY
+            Agregar(0x09, "Tab", 0f, 2f, 1.5f, 1f);
+            AgregarFilaScan(new int[] { 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19 },
+                            new int[] { 0x51, 0x57, 0x45, 0x52, 0x54, 0x59, 0x55, 0x49, 0x4F, 0x50 },
+                            new string[] { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
+                            1.5f, 2f);
+            AgregarScan(0x1A, 0xBA, "[", 11.5f, 2f);
+            AgregarScan(0x1B, 0xBB, "]", 12.5f, 2f);
+            AgregarScan(0x2B, 0xDC, "\\", 13.5f, 2f, 1.5f, 1f);
+            Agregar(0x2E, "Del", 15.5f, 2f, 1f, 1f);
+            Agregar(0x23, "End", 16.5f, 2f, 1f, 1f);
+            Agregar(0x22, "PgDn", 17.5f, 2f, 1f, 1f);
+            Agregar(0x67, "7", 19f, 2f, 1f, 1f);
+            Agregar(0x68, "8", 20f, 2f, 1f, 1f);
+            Agregar(0x69, "9", 21f, 2f, 1f, 1f);
+            Agregar(0x6B, "+", 22f, 2f, 1f, 2f);
+
+            // Fila ASDF
+            Agregar(0x14, "Caps", 0f, 3f, 1.75f, 1f);
+            AgregarFilaScan(new int[] { 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26 },
+                            new int[] { 0x41, 0x53, 0x44, 0x46, 0x47, 0x48, 0x4A, 0x4B, 0x4C },
+                            new string[] { "A", "S", "D", "F", "G", "H", "J", "K", "L" },
+                            1.75f, 3f);
+            AgregarScan(0x27, 0xBA, ";", 10.75f, 3f);
+            AgregarScan(0x28, 0xDE, "'", 11.75f, 3f);
+            Agregar(0x0D, "Enter", 12.75f, 3f, 2.25f, 1f);
+            Agregar(0x64, "4", 19f, 3f, 1f, 1f);
+            Agregar(0x65, "5", 20f, 3f, 1f, 1f);
+            Agregar(0x66, "6", 21f, 3f, 1f, 1f);
+
+            // Fila ZXCV. Las distribuciones ISO (como la espanola) tienen una
+            // tecla extra entre Mayus izquierdo y Z; se muestra si existe.
+            int vkIso = Teclas.VkDeScan(0x56, 0);
+            if (vkIso != 0)
+            {
+                Agregar(0xA0, "LShift", 0f, 4f, 1.25f, 1f);
+                Agregar(vkIso, Teclas.EtiquetaDeVk(vkIso, "<"), 1.25f, 4f, 1f, 1f);
+            }
+            else
+            {
+                Agregar(0xA0, "LShift", 0f, 4f, 2.25f, 1f);
+            }
+            AgregarFilaScan(new int[] { 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32 },
+                            new int[] { 0x5A, 0x58, 0x43, 0x56, 0x42, 0x4E, 0x4D },
+                            new string[] { "Z", "X", "C", "V", "B", "N", "M" },
+                            2.25f, 4f);
+            AgregarScan(0x33, 0xBC, ",", 9.25f, 4f);
+            AgregarScan(0x34, 0xBE, ".", 10.25f, 4f);
+            AgregarScan(0x35, 0xBF, "/", 11.25f, 4f);
+            Agregar(0xA1, "RShift", 12.25f, 4f, 2.75f, 1f);
+            Agregar(0x26, "\u2191", 16.5f, 4f, 1f, 1f);
+            Agregar(0x61, "1", 19f, 4f, 1f, 1f);
+            Agregar(0x62, "2", 20f, 4f, 1f, 1f);
+            Agregar(0x63, "3", 21f, 4f, 1f, 1f);
+            Agregar(0x0D, "Enter", 22f, 4f, 1f, 2f);
+
+            // Fila inferior
+            Agregar(0xA2, "LCtrl", 0f, 5f, 1.25f, 1f);
+            Agregar(0x5B, "LWin", 1.25f, 5f, 1.25f, 1f);
+            Agregar(0xA4, "LAlt", 2.5f, 5f, 1.25f, 1f);
+            Agregar(0x20, Loc.T("Espacio", "Space"), 3.75f, 5f, 6.25f, 1f);
+            Agregar(0xA5, "RAlt", 10f, 5f, 1.25f, 1f);
+            Agregar(0x5C, "RWin", 11.25f, 5f, 1.25f, 1f);
+            Agregar(0x5D, "Menu", 12.5f, 5f, 1.25f, 1f);
+            Agregar(0xA3, "RCtrl", 13.75f, 5f, 1.25f, 1f);
+            Agregar(0x25, "\u2190", 15.5f, 5f, 1f, 1f);
+            Agregar(0x28, "\u2193", 16.5f, 5f, 1f, 1f);
+            Agregar(0x27, "\u2192", 17.5f, 5f, 1f, 1f);
+            Agregar(0x60, "0", 19f, 5f, 2f, 1f);
+            Agregar(0x6E, ".", 21f, 5f, 1f, 1f);
+        }
+
+        void Recalcular()
+        {
+            float u = Math.Min((Width - 2f * MARGEN) / UNIDADES_ANCHO,
+                               (Height - 2f * MARGEN) / UNIDADES_ALTO);
+            if (u <= 0f) return;
+            float ox = (Width - UNIDADES_ANCHO * u) / 2f;
+            float oy = (Height - UNIDADES_ALTO * u) / 2f;
+            foreach (TeclaDibujo k in teclas)
+            {
+                int x = (int)Math.Round(ox + k.X * u);
+                int y = (int)Math.Round(oy + k.Y * u);
+                int der = (int)Math.Round(ox + (k.X + k.Ancho) * u) - SEPARACION;
+                int abajo = (int)Math.Round(oy + (k.Y + k.Alto) * u) - SEPARACION;
+                k.Rect = new Rectangle(x, y, Math.Max(1, der - x), Math.Max(1, abajo - y));
+            }
+        }
+
+        TeclaDibujo TeclaEn(Point p)
+        {
+            Recalcular();
+            for (int i = teclas.Count - 1; i >= 0; i--)
+                if (teclas[i].Rect.Contains(p)) return teclas[i];
+            return null;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Recalcular();
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+
+            Rectangle tablero = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath forma = Dibujo.FormaRedondeada(tablero, 14))
+            using (SolidBrush relleno = new SolidBrush(Color.FromArgb(30, 41, 59)))
+                g.FillPath(relleno, forma);
+            using (GraphicsPath forma = Dibujo.FormaRedondeada(tablero, 14))
+            using (Pen borde = new Pen(Color.FromArgb(51, 65, 85), 1f))
+                g.DrawPath(borde, forma);
+
+            foreach (TeclaDibujo k in teclas)
+            {
+                bool asignada = asignadas.Contains(k.Vk);
+                bool seleccion = k.Vk == seleccionada;
+                bool hover = k == sobre;
+                Color fondo, borde, texto;
+                float grosor = 1f;
+                if (seleccion)
+                {
+                    fondo = asignada ? Color.FromArgb(22, 78, 52) : Color.FromArgb(69, 36, 42);
+                    borde = Color.FromArgb(248, 113, 113);
+                    texto = asignada ? Color.FromArgb(220, 252, 231) : Color.FromArgb(254, 226, 226);
+                    grosor = 2f;
+                }
+                else if (asignada)
+                {
+                    fondo = hover ? Color.FromArgb(22, 101, 52) : Color.FromArgb(22, 78, 52);
+                    borde = Color.FromArgb(34, 197, 94);
+                    texto = Color.FromArgb(220, 252, 231);
+                    grosor = 2f;
+                }
+                else
+                {
+                    fondo = hover ? Color.FromArgb(71, 85, 105) : Color.FromArgb(51, 65, 85);
+                    borde = hover ? Color.FromArgb(148, 163, 184) : Color.FromArgb(71, 85, 105);
+                    texto = Color.FromArgb(226, 232, 240);
+                }
+
+                Rectangle r = k.Rect;
+                using (GraphicsPath forma = Dibujo.FormaRedondeada(r, 6))
+                using (SolidBrush relleno = new SolidBrush(fondo))
+                    g.FillPath(relleno, forma);
+                using (GraphicsPath forma = Dibujo.FormaRedondeada(r, 6))
+                using (Pen p = new Pen(borde, grosor))
+                    g.DrawPath(p, forma);
+                if (asignada && seleccion)
+                {
+                    using (SolidBrush punto = new SolidBrush(Color.FromArgb(34, 197, 94)))
+                        g.FillEllipse(punto, r.Right - 8, r.Top + 5, 4, 4);
+                }
+                TextRenderer.DrawText(g, k.Texto, fuente, r, texto,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            TeclaDibujo t = TeclaEn(e.Location);
+            if (t != sobre)
+            {
+                sobre = t;
+                Cursor = t != null ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (sobre != null)
+            {
+                sobre = null;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            TeclaDibujo t = TeclaEn(e.Location);
+            if (t == null) return;
+            if (TeclaPulsada != null) TeclaPulsada(t.Vk);
+        }
+    }
+
+    class DialogoTeclas : Form
+    {
+        readonly VentanaPrincipal ventana;
+        readonly TecladoVisual teclado;
+        readonly Label lblSelTitulo;
+        readonly Label lblSelInfo;
+        readonly Label lblEstado;
+        readonly Button btnElegir;
+        readonly Button btnProbar;
+        readonly Button btnQuitar;
+        readonly Button btnTodoTeclado;
+        readonly Button btnOtra;
+        readonly Button btnCerrar;
+        readonly ToolTip tip;
+        int vkSeleccionado = 0;
+
+        public DialogoTeclas(VentanaPrincipal ventana)
+        {
+            this.ventana = ventana;
+            Text = Loc.T("Sonidos por tecla", "Sounds per key");
+            ClientSize = new Size(900, 496);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Color.FromArgb(241, 245, 249);
+            Font = new Font("Segoe UI", 9f);
+            try { Icon = ventana.Icon; } catch { }
+
+            tip = new ToolTip();
+            tip.AutoPopDelay = 8000;
+            tip.InitialDelay = 400;
+            tip.ReshowDelay = 100;
+
+            Label lblTitulo = new Label();
+            lblTitulo.AutoSize = true;
+            lblTitulo.Location = new Point(20, 16);
+            lblTitulo.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
+            lblTitulo.ForeColor = Color.FromArgb(15, 23, 42);
+            lblTitulo.Text = Loc.T("Sonidos por tecla", "Sounds per key");
+            Controls.Add(lblTitulo);
+
+            Label lblAyuda = new Label();
+            lblAyuda.AutoSize = false;
+            lblAyuda.Location = new Point(20, 43);
+            lblAyuda.Size = new Size(860, 32);
+            lblAyuda.Font = new Font("Segoe UI", 8.75f);
+            lblAyuda.ForeColor = Color.FromArgb(100, 116, 139);
+            lblAyuda.Text = Loc.T(
+                "Haz clic en una tecla para darle su propio sonido. En verde, las teclas con sonido propio; en rojo, la seleccionada. Las dem\u00E1s usan el sonido de \u00ABCualquier tecla\u00BB.",
+                "Click a key to give it its own sound. Green keys have a custom sound; red is the selected key. The rest use the \u201CAny key\u201D sound.");
+            Controls.Add(lblAyuda);
+
+            teclado = new TecladoVisual();
+            teclado.Location = new Point(20, 80);
+            teclado.Size = new Size(860, 246);
+            teclado.AccessibleName = Loc.T("Teclado", "Keyboard");
+            teclado.TeclaPulsada += delegate(int vk) { SeleccionarTecla(vk); };
+            Controls.Add(teclado);
+
+            lblSelTitulo = new Label();
+            lblSelTitulo.AutoSize = false;
+            lblSelTitulo.AutoEllipsis = true;
+            lblSelTitulo.Location = new Point(22, 340);
+            lblSelTitulo.Size = new Size(530, 22);
+            lblSelTitulo.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            lblSelTitulo.ForeColor = Color.FromArgb(15, 23, 42);
+            lblSelTitulo.TextAlign = ContentAlignment.MiddleLeft;
+            lblSelTitulo.UseMnemonic = false;
+            Controls.Add(lblSelTitulo);
+
+            lblSelInfo = new Label();
+            lblSelInfo.AutoSize = false;
+            lblSelInfo.AutoEllipsis = true;
+            lblSelInfo.Location = new Point(22, 364);
+            lblSelInfo.Size = new Size(530, 20);
+            lblSelInfo.Font = new Font("Segoe UI", 8.75f);
+            lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
+            lblSelInfo.TextAlign = ContentAlignment.MiddleLeft;
+            lblSelInfo.UseMnemonic = false;
+            Controls.Add(lblSelInfo);
+
+            btnElegir = CrearBoton(Loc.T("Elegir sonido\u2026", "Choose sound\u2026"), 1);
+            btnElegir.Location = new Point(568, 342);
+            btnElegir.Size = new Size(128, 34);
+            btnElegir.Click += delegate { ElegirParaSeleccionada(); };
+            Controls.Add(btnElegir);
+            tip.SetToolTip(btnElegir, Loc.T("Elegir el sonido propio de la tecla seleccionada",
+                                            "Choose the selected key's own sound"));
+
+            btnProbar = CrearBoton(Loc.T("Probar", "Test"), 2);
+            btnProbar.Location = new Point(704, 342);
+            btnProbar.Size = new Size(84, 34);
+            btnProbar.Click += delegate { ProbarSeleccionada(); };
+            Controls.Add(btnProbar);
+            tip.SetToolTip(btnProbar, Loc.T("Escuchar el sonido propio de la tecla seleccionada",
+                                            "Play the selected key's own sound"));
+
+            btnQuitar = CrearBoton(Loc.T("Quitar", "Remove"), 3);
+            btnQuitar.Location = new Point(796, 342);
+            btnQuitar.Size = new Size(84, 34);
+            btnQuitar.Click += delegate { QuitarSeleccionada(); };
+            Controls.Add(btnQuitar);
+            tip.SetToolTip(btnQuitar, Loc.T("Quitar el sonido propio de la tecla seleccionada",
+                                            "Remove the selected key's own sound"));
+
+            lblEstado = new Label();
+            lblEstado.AutoSize = false;
+            lblEstado.AutoEllipsis = true;
+            lblEstado.Location = new Point(22, 402);
+            lblEstado.Size = new Size(640, 20);
+            lblEstado.Font = new Font("Segoe UI", 8.5f);
+            lblEstado.ForeColor = Color.FromArgb(100, 116, 139);
+            lblEstado.TextAlign = ContentAlignment.MiddleLeft;
+            lblEstado.UseMnemonic = false;
+            Controls.Add(lblEstado);
+
+            btnTodoTeclado = CrearBoton(Loc.T("Un sonido para todo el teclado\u2026", "One sound for the whole keyboard\u2026"), 1);
+            btnTodoTeclado.Location = new Point(20, 438);
+            btnTodoTeclado.Size = new Size(256, 36);
+            btnTodoTeclado.Click += delegate { UnSonidoParaTodoElTeclado(); };
+            Controls.Add(btnTodoTeclado);
+            tip.SetToolTip(btnTodoTeclado, Loc.T("Quitar los sonidos por tecla y usar un solo sonido para todas las teclas",
+                                                "Remove per-key sounds and use one sound for every key"));
+
+            btnOtra = CrearBoton(Loc.T("Otra tecla\u2026", "Another key\u2026"), 2);
+            btnOtra.Location = new Point(288, 438);
+            btnOtra.Size = new Size(126, 36);
+            btnOtra.Click += delegate { CapturarOtraTecla(); };
+            Controls.Add(btnOtra);
+            tip.SetToolTip(btnOtra, Loc.T("Capturar una tecla que no aparece en el teclado (multimedia, etc.)",
+                                          "Capture a key that is not shown on the keyboard (media keys, etc.)"));
+
+            btnCerrar = CrearBoton(Loc.T("Cerrar", "Close"), 2);
+            btnCerrar.Location = new Point(780, 438);
+            btnCerrar.Size = new Size(100, 36);
+            btnCerrar.Click += delegate { Close(); };
+            Controls.Add(btnCerrar);
+            CancelButton = btnCerrar;
+
+            ActualizarDetalle();
+        }
+
+        Button CrearBoton(string texto, int estilo)
+        {
+            Button b = new Button();
+            b.Text = texto;
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 0;
+            b.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+            b.UseVisualStyleBackColor = false;
+            Color fondo, textoColor, hover, pulsado;
+            switch (estilo)
+            {
+                case 0: // principal
+                    fondo = Color.FromArgb(79, 70, 229);
+                    textoColor = Color.White;
+                    hover = Color.FromArgb(67, 56, 202);
+                    pulsado = Color.FromArgb(55, 48, 163);
+                    break;
+                case 1: // indigo suave
+                    fondo = Color.FromArgb(238, 242, 255);
+                    textoColor = Color.FromArgb(67, 56, 202);
+                    hover = Color.FromArgb(224, 231, 255);
+                    pulsado = Color.FromArgb(199, 210, 254);
+                    break;
+                case 3: // rojo suave
+                    fondo = Color.FromArgb(254, 242, 242);
+                    textoColor = Color.FromArgb(185, 28, 28);
+                    hover = Color.FromArgb(254, 226, 226);
+                    pulsado = Color.FromArgb(252, 165, 165);
+                    break;
+                default: // neutro
+                    fondo = Color.FromArgb(241, 245, 249);
+                    textoColor = Color.FromArgb(51, 65, 85);
+                    hover = Color.FromArgb(226, 232, 240);
+                    pulsado = Color.FromArgb(203, 213, 225);
+                    break;
+            }
+            b.BackColor = fondo;
+            b.ForeColor = textoColor;
+            b.FlatAppearance.MouseOverBackColor = hover;
+            b.FlatAppearance.MouseDownBackColor = pulsado;
+            b.Cursor = Cursors.Hand;
+            // Un boton deshabilitado debe verse apagado, no como si se pudiera pulsar.
+            b.EnabledChanged += delegate
+            {
+                if (b.Enabled)
+                {
+                    b.BackColor = fondo;
+                    b.ForeColor = textoColor;
+                    b.FlatAppearance.MouseOverBackColor = hover;
+                    b.FlatAppearance.MouseDownBackColor = pulsado;
+                    b.Cursor = Cursors.Hand;
+                }
+                else
+                {
+                    b.BackColor = Color.FromArgb(241, 245, 249);
+                    b.ForeColor = Color.FromArgb(148, 163, 184);
+                    b.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
+                    b.FlatAppearance.MouseDownBackColor = Color.FromArgb(241, 245, 249);
+                    b.Cursor = Cursors.Default;
+                }
+            };
+            return b;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (tip != null) tip.Dispose();
+            base.OnFormClosed(e);
+        }
+
+        void EstablecerEstado(string texto, bool exito)
+        {
+            lblEstado.ForeColor = exito ? Color.FromArgb(21, 128, 61) : Color.FromArgb(100, 116, 139);
+            lblEstado.Text = texto;
+        }
+
+        void MostrarError(string error)
+        {
+            if (string.IsNullOrEmpty(error)) return;
+            MessageBox.Show(this, error, Loc.Titulo, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        void SeleccionarTecla(int vk)
+        {
+            vkSeleccionado = Teclas.Normalizar(vk);
+            ActualizarDetalle();
+        }
+
+        void ActualizarDetalle()
+        {
+            bool hay = vkSeleccionado > 0;
+            string ruta = hay ? ventana.RutaDeTecla(vkSeleccionado) : null;
+            string full = ruta != null ? ventana.ResolverRuta(ruta) : null;
+            if (hay)
+            {
+                lblSelTitulo.Text = Loc.T("Tecla seleccionada: ", "Selected key: ") + Teclas.Nombre(vkSeleccionado);
+                if (ruta != null)
+                {
+                    if (full != null)
+                    {
+                        lblSelInfo.Text = Loc.T("Sonido propio: ", "Custom sound: ") + Path.GetFileName(full);
+                        lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
+                    }
+                    else
+                    {
+                        lblSelInfo.Text = Loc.T("No se encuentra: ", "Not found: ") + Path.GetFileName(ruta);
+                        lblSelInfo.ForeColor = Color.FromArgb(220, 38, 38);
+                    }
+                }
+                else
+                {
+                    lblSelInfo.Text = Loc.T(
+                        "Usa el sonido de \u00ABCualquier tecla\u00BB. Pulsa \u00ABElegir sonido\u2026\u00BB para darle uno propio.",
+                        "Uses the \u201CAny key\u201D sound. Click \u201CChoose sound\u2026\u201D to give it its own sound.");
+                    lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
+                }
+            }
+            else
+            {
+                lblSelTitulo.Text = Loc.T("Ninguna tecla seleccionada", "No key selected");
+                lblSelInfo.Text = Loc.T("Haz clic en una tecla del teclado para ver o cambiar su sonido.",
+                                        "Click a key on the keyboard to view or change its sound.");
+                lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
+            }
+            btnElegir.Enabled = hay;
+            btnProbar.Enabled = full != null;
+            btnQuitar.Enabled = ruta != null;
+
+            Dictionary<int, string> claves = ventana.ObtenerTeclas();
+            List<int> asignadas = new List<int>(claves.Keys);
+            teclado.EstablecerEstado(vkSeleccionado, asignadas);
+        }
+
+        void ElegirParaSeleccionada()
+        {
+            if (vkSeleccionado <= 0) return;
+            int vk = vkSeleccionado;
+            string archivo = ventana.ElegirArchivoAudio(this, ventana.RutaDeTecla(vk),
+                Loc.T("Elegir sonido para la tecla ", "Choose a sound for key ") + Teclas.Nombre(vk));
+            if (archivo == null) return;
+            string error;
+            if (ventana.AsignarSonidoATecla(vk, archivo, out error))
+            {
+                ActualizarDetalle();
+                EstablecerEstado(Loc.T("Sonido guardado para ", "Sound saved for ") + Teclas.Nombre(vk), true);
+            }
+            else
+            {
+                MostrarError(error);
+            }
+        }
+
+        void ProbarSeleccionada()
+        {
+            if (vkSeleccionado <= 0) return;
+            string error;
+            if (ventana.ProbarSonidoDeTecla(vkSeleccionado, out error))
+                EstablecerEstado(Loc.T("Reproduciendo ", "Playing ") + Teclas.Nombre(vkSeleccionado), true);
+            else
+                MostrarError(error);
+        }
+
+        void QuitarSeleccionada()
+        {
+            if (vkSeleccionado <= 0) return;
+            string nombre = Teclas.Nombre(vkSeleccionado);
+            ventana.QuitarSonidoDeTecla(vkSeleccionado);
+            ActualizarDetalle();
+            EstablecerEstado(Loc.T("Sonido quitado de ", "Sound removed from ") + nombre, false);
+        }
+
+        void UnSonidoParaTodoElTeclado()
+        {
+            Dictionary<int, string> claves = ventana.ObtenerTeclas();
+            if (claves.Count > 0)
+            {
+                DialogResult r = MessageBox.Show(this,
+                    Loc.T("Se quitar\u00E1n los sonidos propios de " + claves.Count + " teclas y todo el teclado usar\u00E1 un solo sonido.\n\n\u00BFContinuar?",
+                          "The custom sounds for " + claves.Count + " keys will be removed and the whole keyboard will use one sound.\n\nContinue?"),
+                    Loc.Titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (r != DialogResult.Yes)
+                {
+                    EstablecerEstado(Loc.T("Sin cambios", "No changes"), false);
+                    return;
+                }
+            }
+            string archivo = ventana.ElegirArchivoAudio(this, null,
+                Loc.T("Elegir un sonido para todo el teclado", "Choose one sound for the whole keyboard"));
+            if (archivo == null)
+            {
+                EstablecerEstado(Loc.T("Sin cambios", "No changes"), false);
+                return;
+            }
+            string error;
+            if (ventana.AplicarSonidoATodoElTeclado(archivo, out error))
+            {
+                ActualizarDetalle();
+                EstablecerEstado(Loc.T("Todo el teclado usa: ", "Every key now uses: ") + Path.GetFileName(archivo), true);
+            }
+            else
+            {
+                MostrarError(error);
+            }
+        }
+
+        void CapturarOtraTecla()
+        {
+            int crudo;
+            ventana.CapturandoTecla = true;
+            try
+            {
+                crudo = DialogoCapturarTecla.Capturar(this);
+            }
+            finally
+            {
+                ventana.CapturandoTecla = false;
+            }
+            if (crudo == 0)
+            {
+                EstablecerEstado(Loc.T("Captura cancelada", "Capture cancelled"), false);
+                return;
+            }
+            vkSeleccionado = Teclas.Normalizar(crudo);
+            ActualizarDetalle();
+            EstablecerEstado(Loc.T("Tecla seleccionada: ", "Selected key: ") + Teclas.Nombre(vkSeleccionado), false);
+        }
+    }
+
+
+    // -------------------------------------------------- Captura de una tecla
+    class DialogoCapturarTecla : Form
+    {
+        IntPtr hHook = IntPtr.Zero;
+        Nativo.LowLevelProc hookProc;
+        int tecla = 0;
+        bool decidido = false;
+
+        public int Tecla
+        {
+            get { return tecla; }
+        }
+
+        public static int Capturar(IWin32Window propietario)
+        {
+            using (DialogoCapturarTecla dlg = new DialogoCapturarTecla(propietario as Form))
+            {
+                DialogResult r = propietario != null ? dlg.ShowDialog(propietario) : dlg.ShowDialog();
+                if (r == DialogResult.OK) return dlg.Tecla;
+                return 0;
+            }
+        }
+
+        public DialogoCapturarTecla(Form propietario)
+        {
+            Text = Loc.T("Elegir tecla", "Choose key");
+            ClientSize = new Size(420, 150);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 9f);
+            KeyPreview = true;
+            if (propietario != null)
+            {
+                try { Icon = propietario.Icon; } catch { }
+            }
+
+            Panel franja = new Panel();
+            franja.Dock = DockStyle.Top;
+            franja.Height = 5;
+            franja.BackColor = Color.FromArgb(79, 70, 229);
+            Controls.Add(franja);
+
+            Label lblTitulo = new Label();
+            lblTitulo.AutoSize = true;
+            lblTitulo.Location = new Point(24, 24);
+            lblTitulo.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            lblTitulo.ForeColor = Color.FromArgb(15, 23, 42);
+            lblTitulo.BackColor = Color.White;
+            lblTitulo.Text = Loc.T("Pulsa la tecla que quieras", "Press the key you want");
+            Controls.Add(lblTitulo);
+
+            Label lblSub = new Label();
+            lblSub.AutoSize = false;
+            lblSub.Location = new Point(24, 62);
+            lblSub.Size = new Size(372, 48);
+            lblSub.Font = new Font("Segoe UI", 9f);
+            lblSub.ForeColor = Color.FromArgb(100, 116, 139);
+            lblSub.BackColor = Color.White;
+            lblSub.Text = Loc.T("Se asignar\u00E1 un sonido propio a esa tecla.\nPulsa Esc para cancelar.",
+                                "That key will get its own sound.\nPress Esc to cancel.");
+            Controls.Add(lblSub);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Activate();
+            hookProc = HookTeclado;
+            hHook = Nativo.SetWindowsHookEx(Nativo.WH_KEYBOARD_LL, hookProc, Nativo.GetModuleHandle(null), 0);
+            if (hHook == IntPtr.Zero)
+                Log.Error("No se pudo instalar hook de captura de tecla: " + Marshal.GetLastWin32Error());
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            DesinstalarHook();
+            base.OnFormClosed(e);
+        }
+
+        void DesinstalarHook()
+        {
+            if (hHook != IntPtr.Zero)
+            {
+                Nativo.UnhookWindowsHookEx(hHook);
+                hHook = IntPtr.Zero;
+            }
+            hookProc = null;
+        }
+
+        IntPtr HookTeclado(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                try
+                {
+                    int msg = wParam.ToInt32();
+                    if (msg == Nativo.WM_KEYDOWN || msg == Nativo.WM_SYSKEYDOWN)
+                    {
+                        Nativo.KBDLLHOOKSTRUCT kb = (Nativo.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Nativo.KBDLLHOOKSTRUCT));
+                        if (!decidido)
+                        {
+                            int vk = (int)kb.vkCode;
+                            if (vk == 0x1B) Escoger(0);
+                            else if (Teclas.EsValida(vk)) Escoger(Teclas.Normalizar(vk));
+                        }
+                    }
+                    // Mientras se captura, ninguna tecla llega a otras ventanas.
+                    return (IntPtr)1;
+                }
+                catch (Exception ex)
+                {
+                    Log.Escribir("Error capturando tecla: " + ex.Message);
+                }
+            }
+            return Nativo.CallNextHookEx(hHook, nCode, wParam, lParam);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (decidido) return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            if (e.KeyCode == Keys.Escape) Escoger(0);
+            else if (Teclas.EsValida(e.KeyValue)) Escoger(Teclas.Normalizar(e.KeyValue));
+        }
+
+        void Escoger(int vk)
+        {
+            if (decidido) return;
+            decidido = true;
+            tecla = vk;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (IsDisposed) return;
+                    DialogResult = vk > 0 ? DialogResult.OK : DialogResult.Cancel;
+                    if (!IsDisposed && Visible) Close();
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Escribir("Error cerrando captura de tecla: " + ex.Message);
+            }
+        }
+    }
+
     // -------------------------------------------------------------- Programa
     static class Program
     {
@@ -2231,11 +4132,18 @@ namespace SonidosEntrada
             string testAudio = null;
             bool forzarWpf = false;
             bool minimizado = false;
+            int volumenPrueba = 100;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i];
                 if (a == "--minimizado") minimizado = true;
                 else if (a == "--wpf") forzarWpf = true;
+                else if (a == "--volumen" && i + 1 < args.Length)
+                {
+                    int v;
+                    if (int.TryParse(args[i + 1], out v)) volumenPrueba = v;
+                    i++;
+                }
                 else if (a == "--test-audio" && i + 1 < args.Length)
                 {
                     testAudio = args[i + 1];
@@ -2248,7 +4156,7 @@ namespace SonidosEntrada
 
             if (testAudio != null)
             {
-                EjecutarPruebaAudio(testAudio, forzarWpf);
+                EjecutarPruebaAudio(testAudio, forzarWpf, volumenPrueba);
                 return;
             }
 
@@ -2349,9 +4257,10 @@ namespace SonidosEntrada
         }
 
         // Modo de diagnostico: Sonidos.exe --test-audio archivo [--wpf]
-        static void EjecutarPruebaAudio(string archivo, bool forzarWpf)
+        static void EjecutarPruebaAudio(string archivo, bool forzarWpf, int volumenPrueba)
         {
             Environment.ExitCode = 1;
+            AudioEngine.Volumen = volumenPrueba;
             Form f = new Form();
             f.ShowInTaskbar = false;
             f.StartPosition = FormStartPosition.Manual;

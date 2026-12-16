@@ -2,7 +2,8 @@ SONIDOS DE ENTRADA
 ==================
 
 Aplicación para Windows que reproduce un sonido cada vez que usas el ratón
-o el teclado. Tú eliges qué sonido suena en cada acción.
+o el teclado. Tú eliges qué sonido suena en cada acción y también puedes dar
+un sonido propio a teclas concretas desde un teclado visual.
 
 CÓMO SE USA
 -----------
@@ -22,15 +23,51 @@ CÓMO SE USA
      - Arrastra el archivo de audio directamente sobre la fila.
    Al elegirlo se activa esa fila y se guarda automáticamente.
 5. "Probar" reproduce el sonido asignado a esa fila una sola vez.
-6. "Un sonido para todo" te deja elegir un único archivo y lo aplica
+6. Para dar sonidos distintos a teclas concretas, pulsa "Teclas…":
+   - Se abre un teclado visual en pantalla que sigue la distribución de
+     Windows activa (incluida la tecla extra de los teclados ISO, como el
+     español).
+   - Haz clic en una tecla para seleccionarla (la seleccionada se ve en
+     rojo). Las teclas en verde ya tienen un sonido propio; un punto verde
+     pequeño indica que la tecla seleccionada tiene sonido propio.
+   - "Elegir sonido…" asigna un archivo a la tecla seleccionada. La tecla
+     mantiene su sonido propio aunque la fila "Cualquier tecla" esté
+     desactivada; el interruptor "Activar" de arriba sigue apagando o
+     encendiendo todo.
+   - "Probar" reproduce el sonido propio de la tecla seleccionada (se
+     desactiva si la tecla no tiene sonido propio o falta el archivo).
+     "Quitar" borra el sonido propio de la tecla para que vuelva a usar
+     "Cualquier tecla".
+   - Las teclas sin sonido propio usan la fila "Cualquier tecla", que debe
+     estar activada y tener un archivo existente.
+   - "Otra tecla…" permite pulsar cualquier tecla que no aparezca en el
+     teclado (multimedia, etc.) para seleccionarla; Esc cancela.
+   - "Un sonido para todo el teclado…" pide confirmación si hay sonidos
+     propios, los quita todos y asigna el archivo que elijas a "Cualquier
+     tecla", de modo que todas las teclas suenan igual. En cambio, "Un
+     sonido para todo" de la ventana principal solo cambia las seis
+     acciones y conserva los sonidos por tecla.
+   - Los Mayús, Ctrl y Alt izquierdos y derechos son teclas independientes
+     y pueden tener sonidos distintos.
+7. "Un sonido para todo" te deja elegir un único archivo y lo aplica
    automáticamente a las seis acciones, activándolas todas.
-7. El interruptor "Activar" de arriba pausa o reanuda TODOS los sonidos
+8. La barra "Volumen" de arriba ajusta el nivel de 0 % a 200 %.
+   - 100 % es el volumen normal.
+   - Por encima de 100 % (en color ámbar) el sonido se amplifica
+     hasta el doble (+6 dB) sin tocar el volumen de Windows.
+   - En 0 % los sonidos quedan en silencio sin desactivar las acciones.
+   El nivel se guarda automáticamente en config.txt.
+9. El interruptor "Activar" de arriba pausa o reanuda TODOS los sonidos
    sin perder tu configuración.
-8. El selector "Idioma" cambia la aplicación entre español e inglés.
-9. "Iniciar con Windows" arranca la aplicación en la bandeja del sistema
-   al encender el PC.
+10. El selector "Idioma" cambia la aplicación entre español e inglés.
+11. "Iniciar con Windows" arranca la aplicación en la bandeja del sistema
+    al encender el PC.
 
 Formatos de audio admitidos: WAV, MP3, WMA, M4A/AAC, FLAC, OGG y OPUS.
+Los WAV de hasta 30 segundos y los formatos comprimidos de hasta 60
+segundos se mezclan con el mezclador interno, así que el refuerzo de
+volumen y el solapamiento funcionan también con ellos. Los archivos más
+largos usan el reproductor multimedia de Windows, limitado al 100 %.
 
 BANDEJA DEL SISTEMA
 -------------------
@@ -60,9 +97,22 @@ ARCHIVOS
 --------
 - Sonidos.exe    -> la aplicación (no necesita instalar nada más).
 - config.txt     -> se crea al cerrar y guarda tus interruptores, el idioma,
-                    el estado general y los sonidos.
-                    Primera línea:  @ajustes|activo(1/0)|idioma(es/en)
+                    el estado general, el volumen y los sonidos.
+                    Primera línea:  @ajustes|activo(1/0)|idioma(es/en)|volumen(0-200)
                     Cada acción:    id|activo(1/0)|ruta_del_sonido
+                    Sonido por tecla (opcional):
+                                    @tecla|codigo_virtual|ruta_del_sonido
+                    Ejemplo: @tecla|65|sonidos\clic_izquierdo.wav
+                    El código es el código virtual de Windows de la tecla
+                    (65 = A, 32 = Espacio, 160/161 = Mayús izq/der,
+                    179 = Reproducir/Pausa multimedia, 192 = Ñ en español).
+                    Las líneas @tecla se guardan ordenadas al final; un
+                    config.txt antiguo sin ellas se carga sin problemas.
+                    "Un sonido para todo" de la ventana principal conserva
+                    las líneas @tecla; "Un sonido para todo el teclado…" las
+                    borra todas y cambia el sonido de "Cualquier tecla".
+                    El volumen es opcional al leer: si falta (config.txt de
+                    versiones anteriores), se usa 100 %.
                     Si lo borras, se vuelve a la configuración por defecto.
 - error.log       -> solo se crea si hay un error al iniciar o al usar la
                     aplicación; guarda el detalle para poder diagnosticarlo.
@@ -83,6 +133,19 @@ NOTAS
   sonido global, para que "Probar" suene una sola vez.
 - Si una fila dice "No se encuentra: ...", el archivo asignado se movió o
   se borró: pulsa "Elegir…" para asignar otro.
+- En "Teclas…", si una tecla muestra "No se encuentra: ..." en rojo, su
+  archivo se movió o se borró: "Probar" queda desactivado hasta asignar un
+  archivo existente y "Quitar" borra el sonido propio para que la tecla
+  vuelva a usar "Cualquier tecla". Un archivo propio que falta no recurre a
+  "Cualquier tecla".
+- Las teclas sin sonido propio usan la fila "Cualquier tecla", que debe
+  estar activada (en verde) y con un archivo existente. Una tecla con sonido
+  propio suena aunque "Cualquier tecla" esté desactivada, pero siempre
+  respeta el interruptor "Activar" y el volumen.
+- El teclado visual lee la distribución de Windows activa al abrir el
+  diálogo; si cambias de distribución, cierra y vuelve a abrir "Teclas…".
+  Para teclas que no aparecen en el dibujo (multimedia, etc.) usa
+  "Otra tecla…".
 - Si Windows SmartScreen muestra un aviso al abrir el programa, es porque
   el ejecutable no tiene firma digital. Pulsa "Más información" y luego
   "Ejecutar de todas formas".
@@ -90,6 +153,11 @@ NOTAS
   ventana que ya existe; no se abre una segunda copia.
 - Si el programa no arranca o se cierra solo, se guarda un detalle en
   "error.log" junto a Sonidos.exe.
+- Los archivos demasiado largos (WAV de más de 30 segundos o formatos
+  comprimidos de más de 60 segundos) o que Media Foundation no pueda
+  decodificar usan el reproductor multimedia de Windows, cuyo volumen
+  máximo es 100 %; en esos casos la barra no puede amplificar por encima
+  de 100 %.
 - Si mueves la aplicación de carpeta, vuelve a activar "Iniciar con Windows"
   para que el inicio automático apunte a la nueva ruta.
 - Para cerrarla del todo, usa "Salir" en el menú del icono de la bandeja.
