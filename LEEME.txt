@@ -3,7 +3,8 @@ SONIDOS DE ENTRADA
 
 Aplicación para Windows que reproduce un sonido cada vez que usas el ratón
 o el teclado. Tú eliges qué sonido suena en cada acción y también puedes dar
-un sonido propio a teclas concretas desde un teclado visual.
+un sonido propio a teclas concretas, o dejarlas sin ningún sonido, desde un
+teclado visual.
 
 CÓMO SE USA
 -----------
@@ -29,24 +30,32 @@ CÓMO SE USA
      español).
    - Haz clic en una tecla para seleccionarla (la seleccionada se ve en
      rojo). Las teclas en verde ya tienen un sonido propio; un punto verde
-     pequeño indica que la tecla seleccionada tiene sonido propio.
+     pequeño indica que la tecla seleccionada tiene sonido propio. Las
+     teclas con una × roja pequeña están silenciadas (se ven oscuras); si
+     seleccionas una silenciada, tiene borde rojo, fondo oscuro, texto
+     atenuado y la ×.
    - "Elegir sonido…" asigna un archivo a la tecla seleccionada. La tecla
      mantiene su sonido propio aunque la fila "Cualquier tecla" esté
      desactivada; el interruptor "Activar" de arriba sigue apagando o
      encendiendo todo.
    - "Probar" reproduce el sonido propio de la tecla seleccionada (se
-     desactiva si la tecla no tiene sonido propio o falta el archivo).
-     "Quitar" borra el sonido propio de la tecla para que vuelva a usar
-     "Cualquier tecla".
-   - Las teclas sin sonido propio usan la fila "Cualquier tecla", que debe
-     estar activada y tener un archivo existente.
+     desactiva si la tecla no tiene sonido propio, está silenciada o falta
+     el archivo). "Quitar" borra el sonido propio o el silencio de la tecla
+     para que vuelva a usar "Cualquier tecla".
+   - "Sin sonido" deja la tecla seleccionada sin ningún sonido: no suena
+     nada aunque la fila "Cualquier tecla" esté activada. El botón se
+     desactiva si la tecla ya está silenciada. Las teclas silenciadas siguen
+     respetando el interruptor "Activar" y el volumen.
+   - Las teclas sin sonido propio ni silencio usan la fila "Cualquier
+     tecla", que debe estar activada y tener un archivo existente.
    - "Otra tecla…" permite pulsar cualquier tecla que no aparezca en el
      teclado (multimedia, etc.) para seleccionarla; Esc cancela.
    - "Un sonido para todo el teclado…" pide confirmación si hay sonidos
-     propios, los quita todos y asigna el archivo que elijas a "Cualquier
-     tecla", de modo que todas las teclas suenan igual. En cambio, "Un
-     sonido para todo" de la ventana principal solo cambia las seis
-     acciones y conserva los sonidos por tecla.
+     propios o teclas silenciadas, los quita todos (también los silencios)
+     y asigna el archivo que elijas a "Cualquier tecla", de modo que todas
+     las teclas suenan igual. En cambio, "Un sonido para todo" de la ventana
+     principal solo cambia las seis acciones y conserva los sonidos por
+     tecla y las teclas silenciadas.
    - Los Mayús, Ctrl y Alt izquierdos y derechos son teclas independientes
      y pueden tener sonidos distintos.
 7. "Un sonido para todo" te deja elegir un único archivo y lo aplica
@@ -102,15 +111,23 @@ ARCHIVOS
                     Cada acción:    id|activo(1/0)|ruta_del_sonido
                     Sonido por tecla (opcional):
                                     @tecla|codigo_virtual|ruta_del_sonido
-                    Ejemplo: @tecla|65|sonidos\clic_izquierdo.wav
+                                    @tecla|codigo_virtual|
+                                    (ruta vacía = tecla silenciada)
+                    Ejemplos: @tecla|65|sonidos\clic_izquierdo.wav
+                              @tecla|67|    (tecla C sin ningún sonido)
                     El código es el código virtual de Windows de la tecla
-                    (65 = A, 32 = Espacio, 160/161 = Mayús izq/der,
+                    (65 = A, 67 = C, 32 = Espacio, 160/161 = Mayús izq/der,
                     179 = Reproducir/Pausa multimedia, 192 = Ñ en español).
                     Las líneas @tecla se guardan ordenadas al final; un
                     config.txt antiguo sin ellas se carga sin problemas.
+                    Una ruta vacía silencia la tecla: no suena aunque
+                    "Cualquier tecla" esté activada. "Quitar" borra la línea
+                    para que la tecla vuelva a usar "Cualquier tecla".
                     "Un sonido para todo" de la ventana principal conserva
-                    las líneas @tecla; "Un sonido para todo el teclado…" las
-                    borra todas y cambia el sonido de "Cualquier tecla".
+                    todas las líneas @tecla, también las silenciadas; "Un
+                    sonido para todo el teclado…" las borra todas (sonidos
+                    propios y silencios) y cambia el sonido de "Cualquier
+                    tecla".
                     El volumen es opcional al leer: si falta (config.txt de
                     versiones anteriores), se usa 100 %.
                     Si lo borras, se vuelve a la configuración por defecto.
@@ -133,6 +150,11 @@ NOTAS
   sonido global, para que "Probar" suene una sola vez.
 - Si una fila dice "No se encuentra: ...", el archivo asignado se movió o
   se borró: pulsa "Elegir…" para asignar otro.
+- Si una sola tecla no suena, abre "Teclas…" y busca una × roja: esa tecla
+  está silenciada. Selecciónala y pulsa "Quitar" para que vuelva a usar
+  "Cualquier tecla", o "Elegir sonido…" para darle un sonido propio. Una
+  tecla silenciada no suena aunque "Cualquier tecla" esté activada; el
+  interruptor "Activar" de arriba sigue pausando o reanudando todo.
 - En "Teclas…", si una tecla muestra "No se encuentra: ..." en rojo, su
   archivo se movió o se borró: "Probar" queda desactivado hasta asignar un
   archivo existente y "Quitar" borra el sonido propio para que la tecla

@@ -1189,6 +1189,25 @@ namespace SonidosEntrada
     // ------------------------------------------------------------ P/Invoke
     static class Nativo
     {
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("shcore.dll")]
+        public static extern int SetProcessDpiAwareness(int value);
+
+        // Mantiene el proceso como no consciente del DPI desde el arranque.
+        // Al cargar WPF (MediaPlayer) se cambiaria la conciencia DPI a mitad de
+        // sesion y WinForms encogeria las ventanas abiertas.
+        public static void FijarSinConcienciaDpi()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext(new IntPtr(-1))) return;
+            }
+            catch { }
+            try { SetProcessDpiAwareness(0); } catch { }
+        }
+
         public const int WM_MOSTRAR_APP = 0x8001;
         public const uint GA_ROOT = 2;
 
@@ -1987,9 +2006,13 @@ namespace SonidosEntrada
                     if (partes[0] == "@tecla")
                     {
                         int vk;
-                        if (int.TryParse(partes[1].Trim(), out vk) && Teclas.EsValida(vk) &&
-                            partes[2].Trim().Length > 0)
-                            teclasPorVk[Teclas.Normalizar(vk)] = partes[2];
+                        if (int.TryParse(partes[1].Trim(), out vk) && Teclas.EsValida(vk))
+                        {
+                            string valor = partes[2];
+                            // Ruta vacia = tecla silenciada por completo.
+                            if (valor.Trim().Length == 0) valor = "";
+                            teclasPorVk[Teclas.Normalizar(vk)] = valor;
+                        }
                         continue;
                     }
                     Evento ev;
@@ -2013,6 +2036,7 @@ namespace SonidosEntrada
                 sb.AppendLine("# Format: @settings|enabled(1/0)|language(es/en)|volume(0-200)");
                 sb.AppendLine("#         id|enabled(1/0)|sound_path");
                 sb.AppendLine("#         @tecla|virtual_key|sound_path   (optional per-key sound)");
+                sb.AppendLine("#         @tecla|virtual_key|              (empty sound_path mutes the key)");
                 sb.Append("@ajustes|").Append(activado ? '1' : '0').Append('|')
                   .Append(Loc.Idioma).Append('|').Append(volumen).AppendLine();
                 foreach (Evento ev in eventos)
@@ -2936,7 +2960,13 @@ namespace SonidosEntrada
         public bool ProbarSonidoDeTecla(int vk, out string error)
         {
             error = null;
-            string ruta = ResolverRuta(RutaDeTecla(Teclas.Normalizar(vk)));
+            string rutaTecla = RutaDeTecla(Teclas.Normalizar(vk));
+            if (rutaTecla != null && rutaTecla.Length == 0)
+            {
+                error = Loc.T("Esta tecla está silenciada", "This key is muted");
+                return false;
+            }
+            string ruta = ResolverRuta(rutaTecla);
             if (ruta == null)
             {
                 error = Loc.T("No se encuentra el archivo de esta tecla", "The sound file for this key was not found");
@@ -2960,12 +2990,38 @@ namespace SonidosEntrada
             int n = Teclas.Normalizar(vk);
             string anterior;
             if (!teclasPorVk.TryGetValue(n, out anterior)) return;
+            bool silenciada = string.IsNullOrEmpty(anterior);
             teclasPorVk.Remove(n);
             string ruta = ResolverRuta(anterior);
             if (ruta != null) AudioEngine.Liberar(ruta);
             GuardarConfig();
-            Log.Escribir("Sonido de tecla quitado vk=" + n);
-            MostrarExito(Loc.T("Sonido de tecla quitado", "Key sound removed"));
+            if (silenciada)
+            {
+                Log.Escribir("Silencio de tecla quitado vk=" + n);
+                MostrarExito(Loc.T("La tecla vuelve a «Cualquier tecla»", "Key uses “Any key” again"));
+            }
+            else
+            {
+                Log.Escribir("Sonido de tecla quitado vk=" + n);
+                MostrarExito(Loc.T("Sonido de tecla quitado", "Key sound removed"));
+            }
+        }
+
+        public void SilenciarTecla(int vk)
+        {
+            int n = Teclas.Normalizar(vk);
+            if (!Teclas.EsValida(n)) return;
+            string anterior;
+            if (teclasPorVk.TryGetValue(n, out anterior))
+            {
+                if (string.IsNullOrEmpty(anterior)) return;
+                string ruta = ResolverRuta(anterior);
+                if (ruta != null) AudioEngine.Liberar(ruta);
+            }
+            teclasPorVk[n] = "";
+            GuardarConfig();
+            Log.Escribir("Tecla silenciada vk=" + n + " (" + Teclas.Nombre(n) + ")");
+            MostrarExito(Loc.T("Tecla silenciada", "Key muted"));
         }
 
         protected override void WndProc(ref Message m)
@@ -3164,6 +3220,12 @@ namespace SonidosEntrada
             try
             {
                 if (!activado) return;
+                if (rutaTecla.Length == 0)
+                {
+                    Log.Escribir("trigger tecla " + n + " (" + Teclas.Nombre(n) + ")" +
+                                 (inyectado ? " [inyectado]" : " [real]") + " (silenciada)");
+                    return;
+                }
                 string ruta = ResolverRuta(rutaTecla);
                 if (ruta == null)
                 {
@@ -3267,6 +3329,7 @@ namespace SonidosEntrada
 
         readonly List<TeclaDibujo> teclas = new List<TeclaDibujo>();
         readonly HashSet<int> asignadas = new HashSet<int>();
+        readonly HashSet<int> silenciadas = new HashSet<int>();
         readonly Font fuente;
         int seleccionada = 0;
         TeclaDibujo sobre;
@@ -3283,12 +3346,16 @@ namespace SonidosEntrada
             ConstruirTeclas();
         }
 
-        public void EstablecerEstado(int vkSeleccionada, ICollection<int> vksAsignadas)
+        public void EstablecerEstado(int vkSeleccionada, ICollection<int> vksAsignadas,
+                                     ICollection<int> vksSilenciadas)
         {
             seleccionada = vkSeleccionada;
             asignadas.Clear();
             if (vksAsignadas != null)
                 foreach (int vk in vksAsignadas) asignadas.Add(vk);
+            silenciadas.Clear();
+            if (vksSilenciadas != null)
+                foreach (int vk in vksSilenciadas) silenciadas.Add(vk);
             Invalidate();
         }
 
@@ -3477,15 +3544,20 @@ namespace SonidosEntrada
             foreach (TeclaDibujo k in teclas)
             {
                 bool asignada = asignadas.Contains(k.Vk);
+                bool silenciada = silenciadas.Contains(k.Vk);
                 bool seleccion = k.Vk == seleccionada;
                 bool hover = k == sobre;
                 Color fondo, borde, texto;
                 float grosor = 1f;
                 if (seleccion)
                 {
-                    fondo = asignada ? Color.FromArgb(22, 78, 52) : Color.FromArgb(69, 36, 42);
+                    fondo = asignada ? Color.FromArgb(22, 78, 52)
+                         : silenciada ? Color.FromArgb(30, 41, 59)
+                         : Color.FromArgb(69, 36, 42);
                     borde = Color.FromArgb(248, 113, 113);
-                    texto = asignada ? Color.FromArgb(220, 252, 231) : Color.FromArgb(254, 226, 226);
+                    texto = asignada ? Color.FromArgb(220, 252, 231)
+                          : silenciada ? Color.FromArgb(100, 116, 139)
+                          : Color.FromArgb(254, 226, 226);
                     grosor = 2f;
                 }
                 else if (asignada)
@@ -3494,6 +3566,12 @@ namespace SonidosEntrada
                     borde = Color.FromArgb(34, 197, 94);
                     texto = Color.FromArgb(220, 252, 231);
                     grosor = 2f;
+                }
+                else if (silenciada)
+                {
+                    fondo = hover ? Color.FromArgb(51, 65, 85) : Color.FromArgb(30, 41, 59);
+                    borde = hover ? Color.FromArgb(148, 163, 184) : Color.FromArgb(100, 116, 139);
+                    texto = Color.FromArgb(100, 116, 139);
                 }
                 else
                 {
@@ -3513,6 +3591,16 @@ namespace SonidosEntrada
                 {
                     using (SolidBrush punto = new SolidBrush(Color.FromArgb(34, 197, 94)))
                         g.FillEllipse(punto, r.Right - 8, r.Top + 5, 4, 4);
+                }
+                else if (silenciada)
+                {
+                    int cx = r.Right - 9;
+                    int cy = r.Top + 7;
+                    using (Pen p = new Pen(Color.FromArgb(248, 113, 113), 1.4f))
+                    {
+                        g.DrawLine(p, cx - 2, cy - 2, cx + 2, cy + 2);
+                        g.DrawLine(p, cx - 2, cy + 2, cx + 2, cy - 2);
+                    }
                 }
                 TextRenderer.DrawText(g, k.Texto, fuente, r, texto,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
@@ -3563,6 +3651,7 @@ namespace SonidosEntrada
         readonly Button btnElegir;
         readonly Button btnProbar;
         readonly Button btnQuitar;
+        readonly Button btnSinSonido;
         readonly Button btnTodoTeclado;
         readonly Button btnOtra;
         readonly Button btnCerrar;
@@ -3603,8 +3692,8 @@ namespace SonidosEntrada
             lblAyuda.Font = new Font("Segoe UI", 8.75f);
             lblAyuda.ForeColor = Color.FromArgb(100, 116, 139);
             lblAyuda.Text = Loc.T(
-                "Haz clic en una tecla para darle su propio sonido. En verde, las teclas con sonido propio; en rojo, la seleccionada. Las dem\u00E1s usan el sonido de \u00ABCualquier tecla\u00BB.",
-                "Click a key to give it its own sound. Green keys have a custom sound; red is the selected key. The rest use the \u201CAny key\u201D sound.");
+                "Haz clic en una tecla para cambiar su sonido. En verde, las que tienen sonido propio; en rojo, la seleccionada; con \u00D7, las silenciadas. Las dem\u00E1s usan \u00ABCualquier tecla\u00BB.",
+                "Click a key to change its sound. Green keys have a custom sound; red is the selected key; keys marked \u00D7 are silent. The rest use \u201CAny key\u201D.");
             Controls.Add(lblAyuda);
 
             teclado = new TecladoVisual();
@@ -3618,7 +3707,7 @@ namespace SonidosEntrada
             lblSelTitulo.AutoSize = false;
             lblSelTitulo.AutoEllipsis = true;
             lblSelTitulo.Location = new Point(22, 340);
-            lblSelTitulo.Size = new Size(530, 22);
+            lblSelTitulo.Size = new Size(462, 22);
             lblSelTitulo.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             lblSelTitulo.ForeColor = Color.FromArgb(15, 23, 42);
             lblSelTitulo.TextAlign = ContentAlignment.MiddleLeft;
@@ -3629,7 +3718,7 @@ namespace SonidosEntrada
             lblSelInfo.AutoSize = false;
             lblSelInfo.AutoEllipsis = true;
             lblSelInfo.Location = new Point(22, 364);
-            lblSelInfo.Size = new Size(530, 20);
+            lblSelInfo.Size = new Size(462, 20);
             lblSelInfo.Font = new Font("Segoe UI", 8.75f);
             lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
             lblSelInfo.TextAlign = ContentAlignment.MiddleLeft;
@@ -3637,28 +3726,36 @@ namespace SonidosEntrada
             Controls.Add(lblSelInfo);
 
             btnElegir = CrearBoton(Loc.T("Elegir sonido\u2026", "Choose sound\u2026"), 1);
-            btnElegir.Location = new Point(568, 342);
-            btnElegir.Size = new Size(128, 34);
+            btnElegir.Location = new Point(492, 342);
+            btnElegir.Size = new Size(126, 34);
             btnElegir.Click += delegate { ElegirParaSeleccionada(); };
             Controls.Add(btnElegir);
             tip.SetToolTip(btnElegir, Loc.T("Elegir el sonido propio de la tecla seleccionada",
                                             "Choose the selected key's own sound"));
 
             btnProbar = CrearBoton(Loc.T("Probar", "Test"), 2);
-            btnProbar.Location = new Point(704, 342);
-            btnProbar.Size = new Size(84, 34);
+            btnProbar.Location = new Point(626, 342);
+            btnProbar.Size = new Size(72, 34);
             btnProbar.Click += delegate { ProbarSeleccionada(); };
             Controls.Add(btnProbar);
             tip.SetToolTip(btnProbar, Loc.T("Escuchar el sonido propio de la tecla seleccionada",
                                             "Play the selected key's own sound"));
 
             btnQuitar = CrearBoton(Loc.T("Quitar", "Remove"), 3);
-            btnQuitar.Location = new Point(796, 342);
-            btnQuitar.Size = new Size(84, 34);
+            btnQuitar.Location = new Point(706, 342);
+            btnQuitar.Size = new Size(78, 34);
             btnQuitar.Click += delegate { QuitarSeleccionada(); };
             Controls.Add(btnQuitar);
-            tip.SetToolTip(btnQuitar, Loc.T("Quitar el sonido propio de la tecla seleccionada",
-                                            "Remove the selected key's own sound"));
+            tip.SetToolTip(btnQuitar, Loc.T("Quitar el sonido propio de la tecla seleccionada y volver a \u00ABCualquier tecla\u00BB",
+                                            "Remove the selected key's own sound and use \u201CAny key\u201D again"));
+
+            btnSinSonido = CrearBoton(Loc.T("Sin sonido", "No sound"), 2);
+            btnSinSonido.Location = new Point(792, 342);
+            btnSinSonido.Size = new Size(88, 34);
+            btnSinSonido.Click += delegate { SilenciarSeleccionada(); };
+            Controls.Add(btnSinSonido);
+            tip.SetToolTip(btnSinSonido, Loc.T("Dejar la tecla seleccionada sin ning\u00FAn sonido, aunque \u00ABCualquier tecla\u00BB est\u00E9 activado",
+                                              "Give the selected key no sound at all, even if \u201CAny key\u201D is on"));
 
             lblEstado = new Label();
             lblEstado.AutoSize = false;
@@ -3789,11 +3886,19 @@ namespace SonidosEntrada
         {
             bool hay = vkSeleccionado > 0;
             string ruta = hay ? ventana.RutaDeTecla(vkSeleccionado) : null;
-            string full = ruta != null ? ventana.ResolverRuta(ruta) : null;
+            bool silenciada = ruta != null && ruta.Length == 0;
+            string full = (ruta != null && !silenciada) ? ventana.ResolverRuta(ruta) : null;
             if (hay)
             {
                 lblSelTitulo.Text = Loc.T("Tecla seleccionada: ", "Selected key: ") + Teclas.Nombre(vkSeleccionado);
-                if (ruta != null)
+                if (silenciada)
+                {
+                    lblSelInfo.Text = Loc.T(
+                        "Sin sonido: tecla silenciada. \u00ABQuitar\u00BB vuelve a \u00ABCualquier tecla\u00BB.",
+                        "No sound: muted key. \u201CRemove\u201D goes back to \u201CAny key\u201D.");
+                    lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
+                }
+                else if (ruta != null)
                 {
                     if (full != null)
                     {
@@ -3809,8 +3914,8 @@ namespace SonidosEntrada
                 else
                 {
                     lblSelInfo.Text = Loc.T(
-                        "Usa el sonido de \u00ABCualquier tecla\u00BB. Pulsa \u00ABElegir sonido\u2026\u00BB para darle uno propio.",
-                        "Uses the \u201CAny key\u201D sound. Click \u201CChoose sound\u2026\u201D to give it its own sound.");
+                        "Usa \u00ABCualquier tecla\u00BB. Pulsa \u00ABElegir sonido\u2026\u00BB para darle uno propio.",
+                        "Uses \u201CAny key\u201D. Click \u201CChoose sound\u2026\u201D to give it its own sound.");
                     lblSelInfo.ForeColor = Color.FromArgb(100, 116, 139);
                 }
             }
@@ -3824,10 +3929,17 @@ namespace SonidosEntrada
             btnElegir.Enabled = hay;
             btnProbar.Enabled = full != null;
             btnQuitar.Enabled = ruta != null;
+            btnSinSonido.Enabled = hay && !silenciada;
 
             Dictionary<int, string> claves = ventana.ObtenerTeclas();
-            List<int> asignadas = new List<int>(claves.Keys);
-            teclado.EstablecerEstado(vkSeleccionado, asignadas);
+            List<int> asignadas = new List<int>();
+            List<int> silenciadas = new List<int>();
+            foreach (KeyValuePair<int, string> par in claves)
+            {
+                if (string.IsNullOrEmpty(par.Value)) silenciadas.Add(par.Key);
+                else asignadas.Add(par.Key);
+            }
+            teclado.EstablecerEstado(vkSeleccionado, asignadas, silenciadas);
         }
 
         void ElegirParaSeleccionada()
@@ -3863,9 +3975,23 @@ namespace SonidosEntrada
         {
             if (vkSeleccionado <= 0) return;
             string nombre = Teclas.Nombre(vkSeleccionado);
+            string ruta = ventana.RutaDeTecla(vkSeleccionado);
+            bool eraSilenciada = ruta != null && ruta.Length == 0;
             ventana.QuitarSonidoDeTecla(vkSeleccionado);
             ActualizarDetalle();
-            EstablecerEstado(Loc.T("Sonido quitado de ", "Sound removed from ") + nombre, false);
+            if (eraSilenciada)
+                EstablecerEstado(Loc.T("La tecla vuelve a \u00ABCualquier tecla\u00BB: ", "Key uses \u201CAny key\u201D again: ") + nombre, false);
+            else
+                EstablecerEstado(Loc.T("Sonido quitado de ", "Sound removed from ") + nombre, false);
+        }
+
+        void SilenciarSeleccionada()
+        {
+            if (vkSeleccionado <= 0) return;
+            string nombre = Teclas.Nombre(vkSeleccionado);
+            ventana.SilenciarTecla(vkSeleccionado);
+            ActualizarDetalle();
+            EstablecerEstado(Loc.T("Tecla silenciada: ", "Key muted: ") + nombre, false);
         }
 
         void UnSonidoParaTodoElTeclado()
@@ -3874,8 +4000,8 @@ namespace SonidosEntrada
             if (claves.Count > 0)
             {
                 DialogResult r = MessageBox.Show(this,
-                    Loc.T("Se quitar\u00E1n los sonidos propios de " + claves.Count + " teclas y todo el teclado usar\u00E1 un solo sonido.\n\n\u00BFContinuar?",
-                          "The custom sounds for " + claves.Count + " keys will be removed and the whole keyboard will use one sound.\n\nContinue?"),
+                    Loc.T("Se quitar\u00E1n los sonidos propios y las teclas silenciadas (" + claves.Count + ") y todo el teclado usar\u00E1 un solo sonido.\n\n\u00BFContinuar?",
+                          "The custom sounds and muted keys (" + claves.Count + ") will be removed and the whole keyboard will use one sound.\n\nContinue?"),
                     Loc.Titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (r != DialogResult.Yes)
                 {
@@ -4086,6 +4212,7 @@ namespace SonidosEntrada
         [STAThread]
         static void Main(string[] args)
         {
+            Nativo.FijarSinConcienciaDpi();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e)
             {

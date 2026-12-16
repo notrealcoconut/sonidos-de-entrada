@@ -1,6 +1,6 @@
 # Sonidos de Entrada (Input Sounds)
 
-A tiny Windows app that plays a sound of your choice for mouse clicks, scrolling, and every key press. Pick a different sound for each action, give individual keyboard keys their own sounds on an on-screen keyboard, or choose one sound and apply it to everything.
+A tiny Windows app that plays a sound of your choice for mouse clicks, scrolling, and every key press. Pick a different sound for each action, give individual keyboard keys their own sounds (or silence a key completely) on an on-screen keyboard, or choose one sound and apply it to everything.
 
 Built with C# and the .NET Framework already included with Windows. No installer, no account, no background downloads.
 
@@ -9,7 +9,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 ## Download
 
 1. Open the [latest release](../../releases/latest).
-2. Download `SonidosDeEntrada-v1.0.3-win64.zip`.
+2. Download `SonidosDeEntrada-v1.0.4-win64.zip`.
 3. Extract the ZIP to any folder (for example `Documents\Sonidos de Entrada`).
 4. Run `Sonidos.exe`.
 
@@ -19,7 +19,8 @@ Built with C# and the .NET Framework already included with Windows. No installer
 
 - **A sound for every action** — left click, right click, middle click, scroll up, scroll down, and any key.
 - **Per-key sounds on a visual keyboard** — click **Keys…** to open an on-screen keyboard that follows your active Windows layout. Click any key to give it its own sound; keys with a custom sound are shown in green. Left and right Shift/Ctrl/Alt are independent keys. You can also capture keys that are not drawn on the keyboard (media keys, etc.) with **Another key…**.
-- **One sound for everything** — choose a single file and apply it to all six actions at once. Inside **Keys…**, **One sound for the whole keyboard…** removes every per-key sound and makes every key use one sound.
+- **Silence a key completely** — inside **Keys…**, click **No sound** to mute the selected key so it plays nothing at all, even when **Any key** is enabled. Muted keys are marked with a small red `×`; **Remove** clears both custom sounds and mutes so the key falls back to **Any key**.
+- **One sound for everything** — choose a single file and apply it to all six actions at once. Inside **Keys…**, **One sound for the whole keyboard…** removes every per-key sound (including muted keys) and makes every key use one sound.
 - **No cut-off sounds** — short WAV files use a low-latency polyphonic mixer, so fast typing and rapid clicks overlap naturally instead of restarting or cutting each other off.
 - **Global on/off switch** — the toggle in the toolbar pauses or resumes every sound without losing your settings.
 - **Volume slider with boost** — set the sound level from 0% to 200%. Above 100% the extra range is highlighted in amber and the audio is amplified in software (up to +6 dB) by the mixer, so even quiet sounds can be made louder without touching the system volume. The level is saved in `config.txt`.
@@ -43,12 +44,13 @@ Built with C# and the .NET Framework already included with Windows. No installer
 4. Click **Test** to hear the assigned sound once.
 5. To give individual keys their own sounds, click **Keys…**:
    - The dialog shows a clickable keyboard based on your active Windows layout (including the extra key on ISO keyboards such as Spanish).
-   - Click a key to select it (the selected key is red). **Green** keys already have a custom sound; a small green dot means the selected key has one.
+   - Click a key to select it (the selected key is red). **Green** keys already have a custom sound; a small green dot means the selected key has one. Keys marked with a small red `×` are muted (shown dark); a selected muted key has a red border, a dark fill, a dim label, and the `×`.
    - Click **Choose sound…** to assign an audio file to the selected key. The key keeps its own sound even if the **Any key** row is turned off; the toolbar **Enable** switch still turns everything on or off.
-   - **Test** plays the selected key's own sound (it is disabled if the key has no custom sound or its file is missing). **Remove** deletes the key's custom sound so it uses **Any key** again.
-   - Keys without a custom sound use the **Any key** row, which must be enabled and point to an existing file.
+   - **Test** plays the selected key's own sound (it is disabled if the key has no custom sound, is muted, or its file is missing). **Remove** deletes the key's custom sound or mute so it uses **Any key** again.
+   - Click **No sound** to mute the selected key completely: it produces no sound at all, even if **Any key** is enabled. **No sound** is disabled when the key is already muted. Muted keys still respect the toolbar **Enable** switch and volume slider.
+   - Keys without a custom sound or mute use the **Any key** row, which must be enabled and point to an existing file.
    - **Another key…** lets you press a key that is not shown on the keyboard (media keys, for example) to select it; **Esc** cancels.
-   - **One sound for the whole keyboard…** asks for confirmation if any key has a custom sound, removes every per-key sound, and sets the **Any key** sound to the file you pick, so all keys play the same sound. The main window's **One sound for all** only applies to the six action rows and keeps your per-key sounds.
+   - **One sound for the whole keyboard…** asks for confirmation if any key has a custom sound or is muted, removes every per-key setting (custom sounds and mutes), and sets the **Any key** sound to the file you pick, so all keys play the same sound. The main window's **One sound for all** only applies to the six action rows and keeps your per-key sounds and muted keys.
    - Left and right Shift, Ctrl, and Alt are separate keys and can have different sounds.
 6. Click **One sound for all**, choose a file, and it will be applied to all six actions (all of them enabled).
 7. Use the **Enable** toggle in the toolbar to pause or resume all sounds.
@@ -100,20 +102,23 @@ Settings are stored in `config.txt` in the application folder:
 # Format: @settings|enabled(1/0)|language(es/en)|volume(0-200)
 #         id|enabled(1/0)|sound_path
 #         @tecla|virtual_key|sound_path   (optional per-key sound)
+#         @tecla|virtual_key|              (empty sound_path mutes the key)
 @ajustes|1|en|150
 clic_izquierdo|1|sonidos\clic_izquierdo.wav
 clic_derecho|1|sonidos\clic_derecho.wav
 ...
 tecla|1|sonidos\tecla.wav
 @tecla|65|sonidos\clic_izquierdo.wav
+@tecla|67|
 @tecla|160|sonidos\tecla.wav
 ```
 
 - The first line stores the global on/off state, the UI language, and the volume percentage (0–200, default 100).
 - `config.txt` files created by older versions without the volume field load with volume 100.
 - Each action line stores one action, whether it is enabled, and the sound path.
-- Optional `@tecla` lines store a custom sound for one key: the Windows virtual-key code (for example `65` = A, `32` = Space, `160`/`161` = left/right Shift, `179` = media Play/Pause, `192` = `Ñ` on a Spanish layout) and the sound path. Per-key lines are saved sorted after the action rows; `config.txt` files without them load normally.
-- The main window's (and tray menu's) **One sound for all** updates the six action lines and keeps `@tecla` lines. **One sound for the whole keyboard…** inside **Keys…** removes all `@tecla` lines and sets the `tecla` sound.
+- Optional `@tecla` lines store a custom sound or a mute for one key: the Windows virtual-key code (for example `65` = A, `67` = C, `32` = Space, `160`/`161` = left/right Shift, `179` = media Play/Pause, `192` = `Ñ` on a Spanish layout) and the sound path. Per-key lines are saved sorted after the action rows; `config.txt` files without them load normally.
+- An empty sound path (for example `@tecla|67|`) mutes that key: it produces no sound at all, even when the **Any key** row is enabled. **Remove** deletes the line so the key uses **Any key** again.
+- The main window's (and tray menu's) **One sound for all** updates the six action lines and keeps all `@tecla` lines, including muted keys. **One sound for the whole keyboard…** inside **Keys…** removes all `@tecla` lines, including muted keys, and sets the `tecla` sound.
 - Relative paths are resolved from the application folder.
 - Delete `config.txt` to restore the default configuration.
 
@@ -125,6 +130,7 @@ tecla|1|sonidos\tecla.wav
 - Check that the action row is enabled (green toggle).
 - Make sure the audio file still exists. A missing file is shown in red.
 - Check the Windows volume mixer and your default playback device.
+- If only one key is silent, open **Keys…** and look for a red `×`: that key is muted. Select it and click **Remove** to make it use **Any key** again, or **Choose sound…** to give it its own sound. A muted key stays silent even when **Any key** is enabled; the toolbar **Enable** switch still turns everything off.
 
 **The volume boost has no effect on a sound**
 
@@ -136,6 +142,7 @@ tecla|1|sonidos\tecla.wav
 **A key with its own sound does not play**
 
 - Per-key sounds are still controlled by the toolbar **Enable** switch and the volume slider.
+- If a key is muted (marked with `×`), it stays silent even when **Any key** is enabled; select it and click **Remove** to return it to **Any key** or **Choose sound…** to assign a file.
 - If a key shows **Not found: …** in red in the **Keys…** dialog, its file was moved or deleted. **Test** stays disabled until you assign an existing file; **Remove** clears the binding so the key uses **Any key** again. A missing per-key file does not fall back to **Any key**.
 - Keys without a custom sound use the **Any key** row, so that row must be enabled (green) and its file must exist.
 - A key with its own sound plays even when the **Any key** row is disabled; disabling **Any key** only affects keys without a custom sound.
