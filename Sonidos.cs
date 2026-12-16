@@ -1097,6 +1097,32 @@ namespace SonidosEntrada
             return n > 0 && n < 255;
         }
 
+        // Con Bloq Num desactivado, las teclas del bloque numerico envian
+        // codigos de navegacion (Num 8 -> flecha arriba, por ejemplo). El
+        // scancode sin prefijo extendido identifica la tecla fisica para que
+        // conserve su sonido propio aunque Bloq Num cambie de estado.
+        public static int VkFisico(int vk, int scan, uint flags)
+        {
+            if ((flags & 0x01) == 0)
+            {
+                switch (scan)
+                {
+                    case 0x47: return 0x67; // Num 7 / Inicio
+                    case 0x48: return 0x68; // Num 8 / Arriba
+                    case 0x49: return 0x69; // Num 9 / RePag
+                    case 0x4B: return 0x64; // Num 4 / Izquierda
+                    case 0x4C: return 0x65; // Num 5
+                    case 0x4D: return 0x66; // Num 6 / Derecha
+                    case 0x4F: return 0x61; // Num 1 / Fin
+                    case 0x50: return 0x62; // Num 2 / Abajo
+                    case 0x51: return 0x63; // Num 3 / AvPag
+                    case 0x52: return 0x60; // Num 0 / Insert
+                    case 0x53: return 0x6E; // Num . / Supr
+                }
+            }
+            return vk;
+        }
+
         // Codigo virtual que produce una tecla fisica (scancode) en la
         // distribucion activa. Si la tecla no existe, se usa el de respaldo.
         public static int VkDeScan(int scan, int vkRespaldo)
@@ -3217,7 +3243,7 @@ namespace SonidosEntrada
                         msg == Nativo.WM_KEYUP || msg == Nativo.WM_SYSKEYUP)
                     {
                         Nativo.KBDLLHOOKSTRUCT kb = (Nativo.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Nativo.KBDLLHOOKSTRUCT));
-                        int vk = (int)kb.vkCode;
+                        int vk = Teclas.VkFisico((int)kb.vkCode, (int)kb.scanCode, kb.flags);
                         bool inyectado = (kb.flags & 0x10) != 0;
                         bool abajo = (msg == Nativo.WM_KEYDOWN || msg == Nativo.WM_SYSKEYDOWN);
                         if (abajo)
@@ -4224,7 +4250,7 @@ namespace SonidosEntrada
                         Nativo.KBDLLHOOKSTRUCT kb = (Nativo.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Nativo.KBDLLHOOKSTRUCT));
                         if (!decidido)
                         {
-                            int vk = (int)kb.vkCode;
+                            int vk = Teclas.VkFisico((int)kb.vkCode, (int)kb.scanCode, kb.flags);
                             if (vk == 0x1B) Escoger(0);
                             else if (Teclas.EsValida(vk)) Escoger(Teclas.Normalizar(vk));
                         }

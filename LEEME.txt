@@ -182,6 +182,10 @@ NOTAS
   diálogo; si cambias de distribución, cierra y vuelve a abrir "Teclas…".
   Para teclas que no aparecen en el dibujo (multimedia, etc.) usa
   "Otra tecla…".
+- Las teclas del bloque numérico conservan su sonido propio aunque "Bloq
+  Num" esté desactivado: "Num 7", "Num 8", etc. se reconocen por su
+  posición física, mientras que las flechas e Inicio/Fin/RePág/AvPág
+  independientes mantienen sus propios sonidos.
 - Si Windows SmartScreen muestra un aviso al abrir el programa, es porque
   el ejecutable no tiene firma digital. Pulsa "Más información" y luego
   "Ejecutar de todas formas".

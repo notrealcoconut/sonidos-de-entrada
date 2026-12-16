@@ -9,7 +9,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 ## Download
 
 1. Open the [latest release](../../releases/latest).
-2. Download `SonidosDeEntrada-v1.0.5-win64.zip`.
+2. Download `SonidosDeEntrada-v1.0.6-win64.zip`.
 3. Extract the ZIP to any folder (for example `Documents\Sonidos de Entrada`).
 4. Run `Sonidos.exe`.
 
@@ -150,6 +150,7 @@ tecla|1|sonidos\tecla.wav
 - Keys without a custom sound use the **Any key** row, so that row must be enabled (green) and its file must exist.
 - A key with its own sound plays even when the **Any key** row is disabled; disabling **Any key** only affects keys without a custom sound.
 - The visual keyboard reads your active Windows layout when the dialog opens. If you switch layouts, close and reopen **Keys…**. **Another key…** selects keys that are not drawn on the keyboard (media keys, etc.).
+- Numpad keys keep their own sound even when **Num Lock** is off: physical **Num 7**, **Num 8**, etc. are recognized by their key position instead of being treated as Home/Up/PgUp, while the separate arrow and navigation keys keep their own sounds.
 
 **The Test button used to play two sounds**
 
