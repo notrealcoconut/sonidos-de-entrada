@@ -9,7 +9,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 ## Download
 
 1. Open the [latest release](../../releases/latest).
-2. Download `SonidosDeEntrada-v1.0.4-win64.zip`.
+2. Download `SonidosDeEntrada-v1.0.5-win64.zip`.
 3. Extract the ZIP to any folder (for example `Documents\Sonidos de Entrada`).
 4. Run `Sonidos.exe`.
 
@@ -20,6 +20,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
 - **A sound for every action** — left click, right click, middle click, scroll up, scroll down, and any key.
 - **Per-key sounds on a visual keyboard** — click **Keys…** to open an on-screen keyboard that follows your active Windows layout. Click any key to give it its own sound; keys with a custom sound are shown in green. Left and right Shift/Ctrl/Alt are independent keys. You can also capture keys that are not drawn on the keyboard (media keys, etc.) with **Another key…**.
 - **Silence a key completely** — inside **Keys…**, click **No sound** to mute the selected key so it plays nothing at all, even when **Any key** is enabled. Muted keys are marked with a small red `×`; **Remove** clears both custom sounds and mutes so the key falls back to **Any key**.
+- **Remove the sound from the whole keyboard** — inside **Keys…**, click **Remove keyboard sound…** to delete every per-key setting and turn off **Any key**, leaving all keys silent while mouse buttons keep their sounds.
 - **One sound for everything** — choose a single file and apply it to all six actions at once. Inside **Keys…**, **One sound for the whole keyboard…** removes every per-key sound (including muted keys) and makes every key use one sound.
 - **No cut-off sounds** — short WAV files use a low-latency polyphonic mixer, so fast typing and rapid clicks overlap naturally instead of restarting or cutting each other off.
 - **Global on/off switch** — the toggle in the toolbar pauses or resumes every sound without losing your settings.
@@ -51,6 +52,7 @@ Built with C# and the .NET Framework already included with Windows. No installer
    - Keys without a custom sound or mute use the **Any key** row, which must be enabled and point to an existing file.
    - **Another key…** lets you press a key that is not shown on the keyboard (media keys, for example) to select it; **Esc** cancels.
    - **One sound for the whole keyboard…** asks for confirmation if any key has a custom sound or is muted, removes every per-key setting (custom sounds and mutes), and sets the **Any key** sound to the file you pick, so all keys play the same sound. The main window's **One sound for all** only applies to the six action rows and keeps your per-key sounds and muted keys.
+   - **Remove keyboard sound…** asks for confirmation if any key has a custom sound or is muted, removes every per-key setting, and turns off the **Any key** row, so the whole keyboard is silent while mouse buttons keep their sounds. The button is disabled when the keyboard already has no sound. To give the keyboard sound again, turn **Any key** back on in the main window or choose a sound with **One sound for the whole keyboard…**.
    - Left and right Shift, Ctrl, and Alt are separate keys and can have different sounds.
 6. Click **One sound for all**, choose a file, and it will be applied to all six actions (all of them enabled).
 7. Use the **Enable** toggle in the toolbar to pause or resume all sounds.
@@ -118,7 +120,7 @@ tecla|1|sonidos\tecla.wav
 - Each action line stores one action, whether it is enabled, and the sound path.
 - Optional `@tecla` lines store a custom sound or a mute for one key: the Windows virtual-key code (for example `65` = A, `67` = C, `32` = Space, `160`/`161` = left/right Shift, `179` = media Play/Pause, `192` = `Ñ` on a Spanish layout) and the sound path. Per-key lines are saved sorted after the action rows; `config.txt` files without them load normally.
 - An empty sound path (for example `@tecla|67|`) mutes that key: it produces no sound at all, even when the **Any key** row is enabled. **Remove** deletes the line so the key uses **Any key** again.
-- The main window's (and tray menu's) **One sound for all** updates the six action lines and keeps all `@tecla` lines, including muted keys. **One sound for the whole keyboard…** inside **Keys…** removes all `@tecla` lines, including muted keys, and sets the `tecla` sound.
+- The main window's (and tray menu's) **One sound for all** updates the six action lines and keeps all `@tecla` lines, including muted keys. **One sound for the whole keyboard…** inside **Keys…** removes all `@tecla` lines, including muted keys, and sets the `tecla` sound. **Remove keyboard sound…** removes all `@tecla` lines, including muted keys, and sets the `tecla` row to disabled (`tecla|0|...`), leaving the whole keyboard silent until **Any key** is turned back on.
 - Relative paths are resolved from the application folder.
 - Delete `config.txt` to restore the default configuration.
 
@@ -131,6 +133,7 @@ tecla|1|sonidos\tecla.wav
 - Make sure the audio file still exists. A missing file is shown in red.
 - Check the Windows volume mixer and your default playback device.
 - If only one key is silent, open **Keys…** and look for a red `×`: that key is muted. Select it and click **Remove** to make it use **Any key** again, or **Choose sound…** to give it its own sound. A muted key stays silent even when **Any key** is enabled; the toolbar **Enable** switch still turns everything off.
+- If no key plays sound but mouse clicks do, the keyboard may have been silenced with **Remove keyboard sound…** in **Keys…**. Turn the **Any key** row back on in the main window or use **One sound for the whole keyboard…** inside **Keys…**.
 
 **The volume boost has no effect on a sound**
 

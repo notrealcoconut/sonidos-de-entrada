@@ -2926,6 +2926,37 @@ namespace SonidosEntrada
             return true;
         }
 
+        public bool HaySonidoDeTeclado
+        {
+            get
+            {
+                Evento tecla;
+                return teclasPorVk.Count > 0 || (porId.TryGetValue("tecla", out tecla) && tecla.Activo);
+            }
+        }
+
+        public void QuitarSonidoDeTodoElTeclado()
+        {
+            Evento tecla;
+            if (porId.TryGetValue("tecla", out tecla))
+            {
+                tecla.Activo = false;
+                FilaEvento fila;
+                if (filas.TryGetValue("tecla", out fila)) fila.ActualizarVista();
+            }
+            HashSet<string> liberar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<int, string> par in teclasPorVk)
+            {
+                string r = ResolverRuta(par.Value);
+                if (r != null) liberar.Add(r);
+            }
+            teclasPorVk.Clear();
+            foreach (string r in liberar) AudioEngine.Liberar(r);
+            GuardarConfig();
+            Log.Escribir("Sonido quitado de todo el teclado");
+            MostrarExito(Loc.T("Teclado sin sonido", "Keyboard muted"));
+        }
+
         public bool AplicarSonidoATodoElTeclado(string archivo, out string error)
         {
             error = null;
@@ -3653,6 +3684,7 @@ namespace SonidosEntrada
         readonly Button btnQuitar;
         readonly Button btnSinSonido;
         readonly Button btnTodoTeclado;
+        readonly Button btnQuitarTeclado;
         readonly Button btnOtra;
         readonly Button btnCerrar;
         readonly ToolTip tip;
@@ -3776,8 +3808,16 @@ namespace SonidosEntrada
             tip.SetToolTip(btnTodoTeclado, Loc.T("Quitar los sonidos por tecla y usar un solo sonido para todas las teclas",
                                                 "Remove per-key sounds and use one sound for every key"));
 
+            btnQuitarTeclado = CrearBoton(Loc.T("Quitar sonido del teclado\u2026", "Remove keyboard sound\u2026"), 3);
+            btnQuitarTeclado.Location = new Point(288, 438);
+            btnQuitarTeclado.Size = new Size(256, 36);
+            btnQuitarTeclado.Click += delegate { QuitarSonidoDeTodoElTeclado(); };
+            Controls.Add(btnQuitarTeclado);
+            tip.SetToolTip(btnQuitarTeclado, Loc.T("Quitar los sonidos por tecla y desactivar \u00ABCualquier tecla\u00BB para que todo el teclado quede sin sonido",
+                                                  "Remove per-key sounds and turn off \u201CAny key\u201D so the whole keyboard is silent"));
+
             btnOtra = CrearBoton(Loc.T("Otra tecla\u2026", "Another key\u2026"), 2);
-            btnOtra.Location = new Point(288, 438);
+            btnOtra.Location = new Point(556, 438);
             btnOtra.Size = new Size(126, 36);
             btnOtra.Click += delegate { CapturarOtraTecla(); };
             Controls.Add(btnOtra);
@@ -3930,6 +3970,7 @@ namespace SonidosEntrada
             btnProbar.Enabled = full != null;
             btnQuitar.Enabled = ruta != null;
             btnSinSonido.Enabled = hay && !silenciada;
+            btnQuitarTeclado.Enabled = ventana.HaySonidoDeTeclado;
 
             Dictionary<int, string> claves = ventana.ObtenerTeclas();
             List<int> asignadas = new List<int>();
@@ -4026,6 +4067,32 @@ namespace SonidosEntrada
             {
                 MostrarError(error);
             }
+        }
+
+        void QuitarSonidoDeTodoElTeclado()
+        {
+            if (!ventana.HaySonidoDeTeclado)
+            {
+                EstablecerEstado(Loc.T("El teclado ya está sin sonido", "The keyboard is already silent"), false);
+                return;
+            }
+            Dictionary<int, string> claves = ventana.ObtenerTeclas();
+            if (claves.Count > 0)
+            {
+                DialogResult r = MessageBox.Show(this,
+                    Loc.T("Se quitar\u00E1n los sonidos propios y las teclas silenciadas (" + claves.Count + ") y se desactivar\u00E1 \u00ABCualquier tecla\u00BB. Todo el teclado quedar\u00E1 sin sonido.\n\n\u00BFContinuar?",
+                          "The custom sounds and muted keys (" + claves.Count + ") will be removed and \u201CAny key\u201D will be turned off. The whole keyboard will be silent.\n\nContinue?"),
+                    Loc.Titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (r != DialogResult.Yes)
+                {
+                    EstablecerEstado(Loc.T("Sin cambios", "No changes"), false);
+                    return;
+                }
+            }
+            ventana.QuitarSonidoDeTodoElTeclado();
+            ActualizarDetalle();
+            EstablecerEstado(Loc.T("Teclado sin sonido: \u00ABCualquier tecla\u00BB desactivado",
+                                   "Keyboard muted: \u201CAny key\u201D turned off"), true);
         }
 
         void CapturarOtraTecla()

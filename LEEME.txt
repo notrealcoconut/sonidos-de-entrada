@@ -56,6 +56,13 @@ CÓMO SE USA
      las teclas suenan igual. En cambio, "Un sonido para todo" de la ventana
      principal solo cambia las seis acciones y conserva los sonidos por
      tecla y las teclas silenciadas.
+   - "Quitar sonido del teclado…" quita todos los sonidos por tecla
+     (incluidos los silencios) y desactiva "Cualquier tecla", de modo que
+     todo el teclado queda sin sonido. Pide confirmación si hay ajustes por
+     tecla; los botones del ratón no se tocan. El botón se desactiva si el
+     teclado ya está sin sonido. Para volver a dar sonido al teclado,
+     activa "Cualquier tecla" en la ventana principal o usa "Un sonido para
+     todo el teclado…".
    - Los Mayús, Ctrl y Alt izquierdos y derechos son teclas independientes
      y pueden tener sonidos distintos.
 7. "Un sonido para todo" te deja elegir un único archivo y lo aplica
@@ -127,7 +134,10 @@ ARCHIVOS
                     todas las líneas @tecla, también las silenciadas; "Un
                     sonido para todo el teclado…" las borra todas (sonidos
                     propios y silencios) y cambia el sonido de "Cualquier
-                    tecla".
+                    tecla". "Quitar sonido del teclado…" borra todas las
+                    líneas @tecla y deja desactivada la fila "Cualquier
+                    tecla" (tecla|0|...), así que el teclado no suena hasta
+                    que vuelvas a activar "Cualquier tecla".
                     El volumen es opcional al leer: si falta (config.txt de
                     versiones anteriores), se usa 100 %.
                     Si lo borras, se vuelve a la configuración por defecto.
@@ -155,6 +165,10 @@ NOTAS
   "Cualquier tecla", o "Elegir sonido…" para darle un sonido propio. Una
   tecla silenciada no suena aunque "Cualquier tecla" esté activada; el
   interruptor "Activar" de arriba sigue pausando o reanudando todo.
+- Si ninguna tecla suena pero los clics del ratón sí, puede que hayas
+  pulsado "Quitar sonido del teclado…" en "Teclas…". Vuelve a activar la
+  fila "Cualquier tecla" en la ventana principal o usa "Un sonido para
+  todo el teclado…" dentro de "Teclas…".
 - En "Teclas…", si una tecla muestra "No se encuentra: ..." en rojo, su
   archivo se movió o se borró: "Probar" queda desactivado hasta asignar un
   archivo existente y "Quitar" borra el sonido propio para que la tecla
