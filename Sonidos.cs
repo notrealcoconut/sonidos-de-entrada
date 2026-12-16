@@ -777,6 +777,16 @@ namespace SonidosEntrada
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
+
+        public static bool HayBotonRatonPresionado()
+        {
+            return (GetAsyncKeyState(0x01) & 0x8000) != 0 ||
+                   (GetAsyncKeyState(0x02) & 0x8000) != 0 ||
+                   (GetAsyncKeyState(0x04) & 0x8000) != 0;
+        }
     }
 
     // ------------------------------------------------------------------ Datos
@@ -1071,6 +1081,7 @@ namespace SonidosEntrada
         bool salirDeVerdad = false;
         bool avisoBandejaMostrado = false;
         bool cursorSobreProbar = false;
+        bool menuBandejaArmado = false;
         string aviso = null;
         Color avisoColor = Color.FromArgb(220, 38, 38);
 
@@ -1092,6 +1103,7 @@ namespace SonidosEntrada
         Button btnUnSonido;
         CheckBox chkInicio;
         Timer timerAviso;
+        Timer timerMenuBandeja;
         ToolTip tooltip;
         NotifyIcon notifyIcon;
         ContextMenuStrip menuBandeja;
@@ -1400,6 +1412,14 @@ namespace SonidosEntrada
             lblPie.Location = new Point(616 - lblPie.Width, 603);
 
             menuBandeja = new ContextMenuStrip();
+            timerMenuBandeja = new Timer();
+            timerMenuBandeja.Interval = 30;
+            timerMenuBandeja.Tick += delegate { VigilarMenuBandeja(); };
+            menuBandeja.Closed += delegate
+            {
+                menuBandejaArmado = false;
+                if (timerMenuBandeja != null) timerMenuBandeja.Stop();
+            };
             menuAbrir = new ToolStripMenuItem(Loc.T("Abrir ventana", "Open window"));
             menuAbrir.Font = new Font(menuBandeja.Font, FontStyle.Bold);
             menuAbrir.Click += delegate { MostrarVentana(); };
@@ -1610,7 +1630,57 @@ namespace SonidosEntrada
             int alto = menuBandeja.GetPreferredSize(Size.Empty).Height;
             int y = pos.Y - alto - 6;
             if (y < 0) y = pos.Y + 6;
+
+            // El menu debe tener el foco para cerrarse al hacer clic fuera.
+            // Se usa la ventana interna del NotifyIcon, igual que el menu del clic derecho.
+            IntPtr hBandeja = ObtenerHandleBandeja();
+            bool foco = false;
+            if (hBandeja != IntPtr.Zero) foco = Nativo.SetForegroundWindow(hBandeja);
+            menuBandejaArmado = false;
             menuBandeja.Show(new Point(pos.X, y));
+            if (!foco) Nativo.SetForegroundWindow(menuBandeja.Handle);
+            Nativo.PostMessage(hBandeja != IntPtr.Zero ? hBandeja : menuBandeja.Handle,
+                               0x0000, IntPtr.Zero, IntPtr.Zero);
+            if (timerMenuBandeja != null) timerMenuBandeja.Start();
+        }
+
+        void VigilarMenuBandeja()
+        {
+            if (menuBandeja == null || !menuBandeja.Visible)
+            {
+                if (timerMenuBandeja != null) timerMenuBandeja.Stop();
+                return;
+            }
+            bool pulsado = Nativo.HayBotonRatonPresionado();
+            if (!menuBandejaArmado)
+            {
+                if (!pulsado) menuBandejaArmado = true;
+                return;
+            }
+            if (!pulsado) return;
+            if (menuBandeja.Bounds.Contains(Cursor.Position)) return;
+            if (timerMenuBandeja != null) timerMenuBandeja.Stop();
+            Log.Escribir("menu de bandeja cerrado por clic fuera");
+            menuBandeja.Close(ToolStripDropDownCloseReason.AppClicked);
+        }
+
+        IntPtr ObtenerHandleBandeja()
+        {
+            try
+            {
+                System.Reflection.FieldInfo campo = typeof(NotifyIcon).GetField(
+                    "window", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (campo == null) return IntPtr.Zero;
+                object ventana = campo.GetValue(notifyIcon);
+                if (ventana == null) return IntPtr.Zero;
+                System.Reflection.PropertyInfo propiedad = ventana.GetType().GetProperty("Handle");
+                if (propiedad == null) return IntPtr.Zero;
+                return (IntPtr)propiedad.GetValue(ventana, null);
+            }
+            catch
+            {
+                return IntPtr.Zero;
+            }
         }
 
         void IniciarEscuchaInstancia()
